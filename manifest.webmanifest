@@ -1,0 +1,16 @@
+{
+  "name": "Quest for Booty",
+  "short_name": "Booty",
+  "description": "Build your pirate ship, recruit a crew and raid the seas.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#7fd3ff",
+  "theme_color": "#2f9bff",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

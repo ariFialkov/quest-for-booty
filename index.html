@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Quest for Booty</title>
+<meta name="description" content="Build your pirate ship, recruit a crew and raid the seas.">
+<meta name="theme-color" content="#2f9bff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="home" class="layer">
+  <div id="top" class="top"></div>
+  <div class="title"><h1>Quest <span>for</span> Booty</h1></div>
+  <div class="side-btns">
+    <button id="idle-btn" class="pill">🛟 Go idle</button>
+    <button id="mute-btn" class="pill round">🔊</button>
+  </div>
+  <div class="home-bottom">
+    <button id="sail" class="btn big red">⚔️ SET SAIL</button>
+    <nav class="nav">
+      <button id="nav-shop"><span>⚓</span>Shipyard</button>
+      <button id="nav-crew"><span>🏴‍☠️</span>Crew</button>
+      <button id="nav-rep"><span>📜</span>Reports<i id="rep-badge" class="badge"></i></button>
+      <button id="nav-info"><span>ℹ️</span>How it works</button>
+    </nav>
+  </div>
+</div>
+
+<div id="battle-hud" class="layer" style="display:none"></div>
+<div id="sheet" class="sheet"></div>
+<div id="toast" class="toast"></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
