@@ -1,15 +1,17 @@
 // Persistent player state + economy helpers.
 import { ASSET, ASSETS, PIRATE, PIRATES, PER_GOLD, HOUSE, PROD_SPEED, goldValue, maxWagerForLevel, raidPartyCap,
   CAPTAIN_NAMES, SHIP_NAMES, PALETTES } from './data.js';
+import { shipSpec, SHIPS, MAX_TIER, fits, findSpot, autoLayout } from './ships.js';
 
-const KEY = 'qfb-save-v1';
+const KEY = 'qfb-save-v2';
+const START = ['swivel', 'swivel', 'kegs', 'kegs', 'bucket', 'still1', 'mill1', 'mine'];
 const fresh = () => ({
   gold: 1000, silver: 600, powder: 250, rum: 150, jewels: 3,
+  ship: 1, shipBuild: null, layout: autoLayout(1, START), uid: 100,
   crew: { bo: { n: 5, tier: 0 }, ivan: { n: 1, tier: 0 }, jack: { n: 2, tier: 0 } },
-  assets: { swivel: 2, kegs: 2, bucket: 1, still1: 1, mill1: 1, mine: 1 },
-  stats: { raids: 0, wins: 0, wagered: 0, paid: 0, defended: 0 },
+  stats: { raids: 0, wins: 0, wagered: 0, paid: 0 },
   inbox: [], nextAttackAt: Date.now() + 90e3, idleUntil: 0,
-  lastTick: Date.now(), pending: null, seenIntro: false, stores: {}, builds: [],
+  lastTick: Date.now(), pending: null, seenIntro: false, stores: {},
 });
 
 export let S = fresh();
@@ -28,19 +30,45 @@ export function load() {
 }
 export function resetGame() { S = fresh(); save(); }
 
-// ---- Ship value / level ----
+// ---- Ship class (the "town hall") ----
+export const shipLevel = () => S.ship;
+export const spec = () => shipSpec(S.ship);
+export const nextShip = () => S.ship < MAX_TIER ? SHIPS[S.ship] : null;
+export function startShipUpgrade(useGold = false) {
+  const n = nextShip(); if (!n || S.shipBuild) return false;
+  if (!pay(n.cost, 'silver', useGold)) return false;
+  const now = Date.now(); S.shipBuild = { start: now, done: now + n.secs * 1000 };
+  save(); return true;
+}
+/** Moving to a bigger hull: keep every asset where it is if the cell still exists, otherwise find it a new home. */
+function refit() {
+  const s = spec(), old = S.layout; S.layout = [];
+  for (const e of old) {
+    if (fits(s, S.layout, e.id, e.cx, e.cz)) S.layout.push(e);
+    else { const p = findSpot(s, S.layout, e.id); if (p) S.layout.push({ ...e, ...p }); }
+  }
+}
+/** What the next class unlocks, for the upgrade screen. */
+export function unlocksAt(tier) {
+  return { assets: ASSETS.filter(a => a.unlock === tier), crew: PIRATES.filter(p => p.unlock === tier) };
+}
+
+// ---- Layout (deck grid) ----
+export const built = () => S.layout.filter(e => !e.done);
+export const owned = (id) => S.layout.reduce((n, e) => n + (e.id === id && !e.done ? 1 : 0), 0);
+export const assetCount = (id) => S.layout.reduce((n, e) => n + (e.id === id ? 1 : 0), 0);
+export const ownedAssetList = () => built().map(e => e.id);
+export const freeCells = () => spec().free - S.layout.reduce((n, e) => n + (ASSET[e.id].size || 1) ** 2, 0);
+export function moveAsset(u, cx, cz) {
+  const e = S.layout.find(x => x.u === u);
+  if (!e || !fits(spec(), S.layout, e.id, cx, cz, e)) return false;
+  e.cx = cx; e.cz = cz; save(); return true;
+}
 export function shipValue() {
   let v = 0;
-  for (const [id, n] of Object.entries(S.assets)) if (ASSET[id]) v += n * goldValue(ASSET[id].cost, ASSET[id].cur);
+  for (const e of built()) v += goldValue(ASSET[e.id].cost, ASSET[e.id].cur);
   for (const [id, c] of Object.entries(S.crew)) if (PIRATE[id]) v += c.n * goldValue(PIRATE[id].cost, PIRATE[id].costCur) * (1 + c.tier * 0.5);
-  return v;
-}
-export const levelForValue = (v) => Math.max(1, Math.min(20, Math.floor(1 + Math.sqrt(v / 40))));
-export const shipLevel = () => levelForValue(shipValue());
-export function levelProgress() {
-  const v = shipValue(), l = levelForValue(v);
-  const lo = 40 * (l - 1) ** 2, hi = 40 * l ** 2;
-  return { level: l, pct: l >= 20 ? 1 : Math.min(1, (v - lo) / (hi - lo)) };
+  return Math.round(v);
 }
 
 // ---- Spending ----
@@ -51,27 +79,29 @@ function pay(cost, cur, useGold) {
   if (S[cur] < cost) return false;
   S[cur] -= cost; return true;
 }
-export function buyAsset(id, useGold = false) {
-  const a = ASSET[id], have = assetCount(id);
-  if (!a || have >= a.max || shipLevel() < a.unlock) return false;
-  if (!pay(a.cost, a.cur, useGold)) return false;
-  const now = Date.now();
-  S.builds.push({ id, start: now, done: now + buildSeconds(a) * 1000 });   // the crew builds it in the harbour scene
-  save(); return true;
-}
-export const assetCount = (id) => (S.assets[id] || 0) + S.builds.filter(b => b.id === id).length;
 export const buildSeconds = (a) => Math.round(Math.min(45, Math.max(6, 5 + goldValue(a.cost, a.cur) * 3)));
+/** Returns the new layout entry (under construction), or a string saying why not. */
+export function buyAsset(id, useGold = false) {
+  const a = ASSET[id];
+  if (!a || assetCount(id) >= a.max || S.ship < a.unlock) return 'locked';
+  const spot = findSpot(spec(), S.layout, id);
+  if (!spot) return 'nospace';
+  if (!pay(a.cost, a.cur, useGold)) return 'funds';
+  const now = Date.now(), e = { u: ++S.uid, id, ...spot, start: now, done: now + buildSeconds(a) * 1000 };
+  S.layout.push(e); save(); return e;
+}
+/** Finishes any construction whose timer has run out. Returns { assets:[entries], ship:bool }. */
 export function completeBuilds(now = Date.now()) {
-  const done = S.builds.filter(b => b.done <= now);
-  if (!done.length) return done;
-  S.builds = S.builds.filter(b => b.done > now);
-  for (const b of done) S.assets[b.id] = (S.assets[b.id] || 0) + 1;
-  save(); return done;
+  const out = { assets: [], ship: false };
+  for (const e of S.layout) if (e.done && e.done <= now) { delete e.done; delete e.start; out.assets.push(e); }
+  if (S.shipBuild && S.shipBuild.done <= now) { S.shipBuild = null; S.ship++; refit(); out.ship = true; }
+  if (out.assets.length || out.ship) save();
+  return out;
 }
 export const crewCount = () => Object.values(S.crew).reduce((s, c) => s + c.n, 0);
 export function buyPirate(id, useGold = false) {
   const p = PIRATE[id], c = S.crew[id] || { n: 0, tier: 0 };
-  if (!p || c.n >= (p.max || 12) || shipLevel() < p.unlock) return false;
+  if (!p || c.n >= (p.max || 12) || S.ship < p.unlock) return false;
   if (!pay(p.cost, p.costCur, useGold)) return false;
   c.n++; S.crew[id] = c; save(); return true;
 }
@@ -84,43 +114,33 @@ export function upgradePirate(id, useGold = false) {
 }
 export const pirateTitle = (id) => { const p = PIRATE[id], t = S.crew[id]?.tier || 0; return t ? p.upgrades[t - 1] : p.name; };
 
-/** Crew you take on a raid: everything you own, capped by level. */
+/** Crew you take on a raid: everything you own, capped by ship class. */
 export function raidParty() {
-  const cap = raidPartyCap(shipLevel()), out = [];
+  const cap = raidPartyCap(S.ship), out = [];
   for (const p of PIRATES) {
     const c = S.crew[p.id];
     for (let i = 0; c && i < c.n && out.length < cap; i++) out.push({ type: p.id, tier: c.tier });
   }
   return out;
 }
-export function ownedAssetList() {
-  const out = [];
-  for (const a of ASSETS) for (let i = 0; i < (S.assets[a.id] || 0); i++) out.push(a.id);
-  return out;
-}
 
 // ---- Idle production (non-cash currencies only) ----
+const carlBoost = (cur) => (S.crew.carl?.n && (cur === 'jewels' || cur === 'silver')) ? 1.5 : 1;
 export function productionRates() {
   const r = { silver: 0, powder: 0, rum: 0, jewels: 0 };
-  const carl = S.crew.carl?.n ? 1.5 : 1;
-  for (const [id, n] of Object.entries(S.assets)) {
-    const p = ASSET[id]?.produces;
-    if (p) r[p.cur] += n * p.perHour * (p.cur === 'jewels' || p.cur === 'silver' ? carl : 1);
-  }
+  for (const e of built()) { const p = ASSET[e.id].produces; if (p) r[p.cur] += p.perHour * carlBoost(p.cur) * PROD_SPEED; }
   return r;
 }
 export function tickProduction(now = Date.now()) {
   const hrs = Math.min(8, (now - S.lastTick) / 3.6e6);
   S.lastTick = now;
   if (hrs <= 0) return;
-  const carl = S.crew.carl?.n ? 1.5 : 1;
-  for (const [id, n] of Object.entries(S.assets)) {
-    const p = ASSET[id]?.produces; if (!p) continue;
-    const rate = n * p.perHour * (p.cur === 'jewels' || p.cur === 'silver' ? carl : 1) * PROD_SPEED;
-    S.stores[id] = Math.min(storeCap(id), (S.stores[id] || 0) + rate * hrs);   // waits in the building until collected
+  for (const a of ASSETS) {
+    const n = a.produces ? owned(a.id) : 0; if (!n) continue;
+    S.stores[a.id] = Math.min(storeCap(a.id), (S.stores[a.id] || 0) + n * a.produces.perHour * carlBoost(a.produces.cur) * PROD_SPEED * hrs);   // waits in the building until collected
   }
 }
-export const storeCap = (id) => Math.max(2, (S.assets[id] || 0) * ASSET[id].produces.perHour * PROD_SPEED / 6);
+export const storeCap = (id) => Math.max(2, owned(id) * ASSET[id].produces.perHour * PROD_SPEED / 6);
 export function collect(id) {
   const amt = Math.floor(S.stores[id] || 0), cur = ASSET[id].produces.cur;
   if (amt < 1) return null;
@@ -130,28 +150,22 @@ export function collect(id) {
 
 // ---- Rivals ----
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-export function makeRival(level) {
-  const lvl = Math.max(1, level);
+export function makeRival(tier) {
+  const lvl = Math.min(MAX_TIER, Math.max(1, tier)), s = shipSpec(lvl);
   const pool = ASSETS.filter(a => a.unlock <= lvl && a.cat !== 'special');
-  const assets = [];
-  const want = Math.min(14, 5 + lvl + Math.floor(Math.random() * 3));
-  let guard = 0;
-  while (assets.length < want && guard++ < 200) {
+  const ids = [], want = Math.round(s.free * (0.3 + Math.random() * 0.2));
+  let guard = 0, cells = 0;
+  while (cells < want && guard++ < 300) {
     const a = pick(pool);
-    if (assets.filter(x => x === a.id).length < a.max) assets.push(a.id);
+    if (ids.filter(x => x === a.id).length < a.max) { ids.push(a.id); cells += a.size ** 2; }
   }
-  if (!assets.some(id => ASSET[id].kind === 'gun')) assets.push('swivel');
+  if (!ids.some(id => ASSET[id].kind === 'gun')) ids.push('swivel');
   const crewPool = PIRATES.filter(p => p.unlock <= lvl && !p.max);
   return {
-    name: 'Cap\'n ' + pick(CAPTAIN_NAMES), ship: pick(SHIP_NAMES), level: lvl, palette: pick(PALETTES),
-    assets, maxWager: maxWagerForLevel(lvl), trophies: 80 * lvl + Math.floor(Math.random() * 120),
-    crew: Array.from({ length: Math.min(6 + lvl * 2, 18) }, () => ({ type: pick(crewPool).id, tier: 0 })),
+    name: 'Cap\'n ' + pick(CAPTAIN_NAMES), ship: pick(SHIP_NAMES), level: lvl, cls: s.name, palette: pick(PALETTES),
+    layout: autoLayout(lvl, ids), maxWager: maxWagerForLevel(lvl), trophies: 150 * lvl + Math.floor(Math.random() * 140),
+    crew: Array.from({ length: Math.min(4 + lvl * 3, 20) }, () => ({ type: pick(crewPool).id, tier: 0 })),
   };
-}
-export function scoutRivals() {
-  const l = shipLevel();
-  return [makeRival(Math.max(1, l - 1)), makeRival(l), makeRival(l + 1 + Math.floor(Math.random() * 2))]
-    .sort(() => Math.random() - 0.5);
 }
 
 // ---- Incoming raids (rival captains attacking you) ----
@@ -167,9 +181,9 @@ export function pumpIncoming(now = Date.now()) {
   if (now < S.nextAttackAt) return false;
   S.nextAttackAt = now + (150 + Math.random() * 240) * 1000;
   if (isIdle() || open >= 3) return false;
-  const lvl = shipLevel(), cap = Math.min(maxWagerForLevel(lvl), Math.floor(S.gold * 0.1));
+  const cap = Math.min(maxWagerForLevel(S.ship), Math.floor(S.gold * 0.1));
   if (cap < HOUSE.minWager) return false;
-  const rival = makeRival(Math.max(1, lvl + Math.floor(Math.random() * 3) - 1));
+  const rival = makeRival(S.ship + Math.floor(Math.random() * 3) - 1);
   const wager = Math.max(HOUSE.minWager, Math.round(cap * (0.3 + Math.random() * 0.7) / 5) * 5);
   S.inbox.push({ id: now, rival, wager, at: now, expires: now + 24 * 3.6e6, resolved: false });
   return true;

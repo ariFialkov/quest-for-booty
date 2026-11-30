@@ -16,6 +16,27 @@ python3 -m http.server 8080
 Then open `http://localhost:8080`. Hosting the folder on any static HTTPS host (e.g. GitHub Pages) makes it installable.
 Append `?speed=5` to the URL to fast-forward battles while testing.
 
+## Ships
+
+The ship is the player's "town hall". Six classes (`js/ships.js`), each a bigger hull with more deck areas and attachments:
+
+| Class | Ship | Adds |
+| --- | --- | --- |
+| 1 | Sloop | Main deck, mainmast, captain's bridge |
+| 2 | Brigantine | Forecastle, foremast, davits & rowboat, gun deck |
+| 3 | Frigate | Poop deck, mizzenmast, stern gallery, capstan |
+| 4 | Galleon | Extended poop deck, observation tower, quarter galleries, stern lanterns |
+| 5 | Man-o'-War | Wing decks, observation prow, second gun deck |
+| 6 | Leviathan | Aft tower, floating bow deck, bonaventure mast, gilded trim |
+
+Refitting to the next class (Shipyard → Ship) adds deck cells, raises the wager cap, raid-party and defender counts, and unlocks
+new assets and crew. Every ship is generated procedurally into a single vertex-coloured mesh, so all classes share one style.
+Rival ships use the same classes and get an auto-generated layout.
+
+Each class has a **deck grid** that follows the hull (1×1 cells; big assets take 2×2). In the harbour, tap any asset to see what it
+is and does (guns show their range ring, traps are marked hidden), then drag it to another cell. **Edit deck** switches to a
+top-down view with the rigging hidden and every asset labelled. The layout you set is the layout raiders face.
+
 ## Screens
 
 1. **Harbour** – your ship as a living base. Crew walk to stills, mills and mines and work them; tap a building's tag to collect. Things bought in the Shipyard are built on deck by a carpenter with a timer.
@@ -53,7 +74,8 @@ All three are tuned to ~95% return to player in `HOUSE` (`js/data.js`).
 | `js/outcome.js` | RNG, payouts, pacing plan |
 | `js/state.js` | Save game, economy, ship level, rivals, incoming raids |
 | `js/battle.js` | Real-time battle, director, HUD |
-| `js/models.js` | Procedural low-poly ships, pirates, assets, sea |
+| `js/ships.js` | Ship classes, deck grid, procedural ship builder, layout helpers |
+| `js/models.js` | Procedural pirates, deck assets, sea and sky |
 | `js/harbor.js`, `js/scout.js`, `js/main.js` | Harbour and scouting scenes, menus, screen flow |
 | `sw.js`, `manifest.webmanifest` | PWA shell (bump `VERSION` in `sw.js` on each deploy) |
 

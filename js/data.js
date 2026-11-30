@@ -30,9 +30,10 @@ export const HOUSE = {
   idleHours: 72,
 };
 
-export const maxWagerForLevel = (lvl) => Math.round(25 * Math.pow(lvl, 1.5) / 5) * 5;
-export const defenderSlots = (lvl) => Math.min(4 + lvl, 10);
-export const raidPartyCap = (lvl) => Math.min(8 + 2 * lvl, 24);
+// lvl = ship class (1-6)
+export const maxWagerForLevel = (lvl) => Math.round(25 * Math.pow(lvl, 1.6) / 5) * 5;
+export const defenderSlots = (lvl) => 3 + lvl * 2;
+export const raidPartyCap = (lvl) => 6 + lvl * 3;
 
 // look: body colour, scale, hat (bandana|tricorn|cap|none|chef|captain), weapon, special shape
 const P = (id, name, o) => ({ id, name, upgrades: [], range: 0.9, speed: 2.2, rate: 1.0, unlock: 1, ...o });
@@ -101,7 +102,6 @@ export const ASSETS = [
   A('anchor', 'Anchor Trap', 'defense', 'trap', { cost: 420, dmg: 80, model: 'spike', unlock: 11, desc: 'Hidden. Drops an anchor on the plank.' }),
   A('trebuchet', 'Trebuchet', 'defense', 'gun', { cost: 700, hp: 360, dmg: 70, range: 18, rate: 5.0, model: 'catapult', unlock: 12, max: 1, desc: 'Superior siege engineering, now seaborne.' }),
   // --- Construction (silver) ---
-  A('mast', 'Mast', 'construction', 'struct', { cost: 600, hp: 320, model: 'mastbase', max: 2, unlock: 3, desc: 'Adds a foremast, then a mizzenmast.' }),
   A('barricade', 'Barricade', 'construction', 'struct', { cost: 250, hp: 300, model: 'barricade', max: 4, desc: 'Blocks and stalls boarders.' }),
   A('swingrope', 'Swing Rope', 'construction', 'struct', { cost: 300, hp: 80, model: 'rope', max: 1, desc: 'Lets your raiders swing across faster.' }),
   A('zipline', 'Zip Line', 'construction', 'struct', { cost: 500, hp: 80, model: 'rope', max: 1, unlock: 3, desc: 'Fast boarding from the crow\'s nest.' }),
@@ -131,7 +131,11 @@ export const ASSETS = [
 ];
 export const ASSET = Object.fromEntries(ASSETS.map(a => [a.id, a]));
 const CAT_CUR = { defense: 'powder', construction: 'silver', special: 'jewels' };
-ASSETS.forEach(a => { a.cur = CAT_CUR[a.cat]; });
+// Ship class (1-6) that unlocks each thing, derived from the original 1-15 unlock levels.
+export const tierOf = (u) => u <= 2 ? 1 : u <= 4 ? 2 : u <= 6 ? 3 : u <= 8 ? 4 : u <= 11 ? 5 : 6;
+const BIG = ['catapult', 'trebuchet', 'ballista', 'mill2', 'mill3', 'still3', 'crane', 'trawler', 'divebell', 'tempest', 'kraken', 'scanner'];   // 2x2 deck footprint
+ASSETS.forEach(a => { a.cur = CAT_CUR[a.cat]; a.unlock = tierOf(a.unlock); a.size = BIG.includes(a.id) ? 2 : 1; });
+PIRATES.forEach(p => { p.unlock = tierOf(p.unlock); });
 
 // Built-in structures every ship has (not purchasable).
 export const BRIDGE = { id: 'bridge', name: "Captain's Bridge", kind: 'struct', model: 'bridge', hp: 900, weight: 6 };

@@ -5,10 +5,14 @@ export class Orbit {
     this.az0 = this.az;
     this.pts = new Map(); this.moved = 0; this.pinch = 0;
     this.h = {
-      pointerdown: (e) => { this.pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.moved = 0; this.pinch = 0; try { el.setPointerCapture(e.pointerId); } catch {} },
+      pointerdown: (e) => {
+        this.pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.moved = 0; this.pinch = 0; try { el.setPointerCapture(e.pointerId); } catch {}
+        this.grab = this.pts.size === 1 && !!this.onDown?.(e.clientX, e.clientY);      // a scene object took the drag instead of the camera
+      },
       pointermove: (e) => {
         const p = this.pts.get(e.pointerId); if (!p) return;
         const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+        if (this.grab) { this.onDrag?.(e.clientX, e.clientY); return; }
         if (this.pts.size === 1) {
           this.moved += Math.abs(dx) + Math.abs(dy);
           this.az -= dx * 0.006; this.pol = Math.min(this.maxPol, Math.max(this.minPol, this.pol - dy * 0.005));
@@ -20,10 +24,11 @@ export class Orbit {
         }
       },
       pointerup: (e) => {
+        if (this.grab) { this.grab = false; this.onDrop?.(e.clientX, e.clientY); this.pts.delete(e.pointerId); return; }
         if (this.pts.has(e.pointerId) && this.pts.size === 1 && this.moved < 8 && this.onTap) this.onTap(e.clientX, e.clientY);
         this.pts.delete(e.pointerId); this.pinch = 0;
       },
-      pointercancel: (e) => { this.pts.delete(e.pointerId); this.pinch = 0; },
+      pointercancel: (e) => { if (this.grab) { this.grab = false; this.onDrop?.(-1, -1); } this.pts.delete(e.pointerId); this.pinch = 0; },
       wheel: (e) => { e.preventDefault(); this.zoom(e.deltaY > 0 ? 1.1 : 0.9); },
     };
     for (const k in this.h) el.addEventListener(k, this.h[k], { passive: false });

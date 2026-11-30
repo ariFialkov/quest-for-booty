@@ -1,7 +1,7 @@
 // Offline cache. Bump VERSION on every deploy.
-const VERSION = 'qfb-v2';
+const VERSION = 'qfb-v3';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/main.js', 'js/data.js', 'js/state.js', 'js/outcome.js', 'js/models.js', 'js/battle.js', 'js/harbor.js', 'js/scout.js', 'js/orbit.js', 'js/sfx.js',
+  'js/main.js', 'js/data.js', 'js/state.js', 'js/outcome.js', 'js/models.js', 'js/battle.js', 'js/harbor.js', 'js/scout.js', 'js/ships.js', 'js/orbit.js', 'js/sfx.js',
   'vendor/three.module.min.js', 'fonts/fredoka-latin-500-normal.woff2', 'fonts/fredoka-latin-700-normal.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
