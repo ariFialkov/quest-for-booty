@@ -2,6 +2,7 @@
 // A ship is the player's "town hall": upgrading it adds deck areas (more grid cells), masts and attachments,
 // and unlocks new assets and crew. Rival ships use the same classes.
 import { T, DECK_Y, makeAsset } from './models.js';
+import { Bk, shade, mix, SOLID, SAIL, LINE } from './build.js';
 import { ASSET } from './data.js';
 
 const H_Q = 1.1, H_P = 2.1, H_F = 0.75;
@@ -118,41 +119,7 @@ export function autoLayout(tier, ids) {
   return layout;
 }
 
-// ---------------- geometry builder: everything static bakes into one vertex-coloured mesh ----------------
-const colCache = new Map();
-const col = (hex) => { if (!colCache.has(hex)) colCache.set(hex, new T.Color(hex)); return colCache.get(hex); };
-const shade = (hex, k) => '#' + new T.Color(hex).multiplyScalar(k).getHexString();
-const mix = (a, b, k) => '#' + new T.Color(a).lerp(new T.Color(b), k).getHexString();
-const SOLID = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: T.DoubleSide });
-const SAIL = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: T.DoubleSide, transparent: true, opacity: 0.9 });
-const LINE = new T.LineBasicMaterial({ color: '#4a3a28', transparent: true, opacity: 0.7 });
-class Bk {
-  constructor() { this.p = []; this.c = []; }
-  tri(a, b, c, hex, j = 0) { const k = col(hex), f = 1 + (j ? (Math.random() - 0.5) * j : 0); this.p.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) this.c.push(k.r * f, k.g * f, k.b * f); }
-  quad(a, b, c, d, hex, j = 0) { const k = col(hex), f = 1 + (j ? (Math.random() - 0.5) * j : 0); this.p.push(...a, ...b, ...c, ...a, ...c, ...d); for (let i = 0; i < 6; i++) this.c.push(k.r * f, k.g * f, k.b * f); }
-  box(cx, cy, cz, sx, sy, sz, hex, yaw = 0) {
-    const hx = sx / 2, hy = sy / 2, hz = sz / 2, co = Math.cos(yaw), si = Math.sin(yaw);
-    const P = (x, y, z) => [cx + x * co + z * si, cy + y, cz - x * si + z * co];
-    const v = [P(-hx, -hy, -hz), P(hx, -hy, -hz), P(hx, hy, -hz), P(-hx, hy, -hz), P(-hx, -hy, hz), P(hx, -hy, hz), P(hx, hy, hz), P(-hx, hy, hz)];
-    for (const [a, b, c, d] of [[0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [3, 2, 6, 7], [4, 5, 1, 0]]) this.quad(v[a], v[b], v[c], v[d], hex);
-  }
-  /** Tapered prism between two points: masts, yards, rails, cannon barrels. */
-  strut(p0, p1, r0, r1, hex, n = 6) {
-    const a = new T.Vector3(...p0), b = new T.Vector3(...p1), d = b.clone().sub(a).normalize();
-    const u = new T.Vector3(0, 1, 0); if (Math.abs(d.y) > 0.95) u.set(1, 0, 0);
-    const s = new T.Vector3().crossVectors(d, u).normalize(), t = new T.Vector3().crossVectors(d, s);
-    const ring = (c, r) => Array.from({ length: n }, (_, i) => { const g = i / n * Math.PI * 2; return [c.x + (s.x * Math.cos(g) + t.x * Math.sin(g)) * r, c.y + (s.y * Math.cos(g) + t.y * Math.sin(g)) * r, c.z + (s.z * Math.cos(g) + t.z * Math.sin(g)) * r]; });
-    const A = ring(a, r0), B = ring(b, r1);
-    for (let i = 0; i < n; i++) { const k = (i + 1) % n; this.quad(A[i], A[k], B[k], B[i], hex); this.tri(B[i], B[k], p1, hex); this.tri(A[k], A[i], p0, hex); }
-  }
-  disc(cx, cy, cz, r, h, hex, n = 10) { this.strut([cx, cy - h / 2, cz], [cx, cy + h / 2, cz], r, r, hex, n); }
-  mesh(material = SOLID) {
-    const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.Float32BufferAttribute(this.p, 3)); g.setAttribute('color', new T.Float32BufferAttribute(this.c, 3));
-    g.computeVertexNormals();
-    return new T.Mesh(g, material);
-  }
-}
+// ---------------- ship builder (geometry helpers live in build.js) ----------------
 const WOOD = '#d9a55f', WOOD2 = '#cf9850', DARK = '#3a2a1c', IRON = '#2c3138', GLASS = '#ffe28a', GOLD = '#ffc93c';
 
 function buildMast(pal, s, m, tier, furled, mats) {

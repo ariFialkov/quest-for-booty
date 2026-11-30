@@ -134,8 +134,8 @@ const CAT_CUR = { defense: 'powder', construction: 'silver', special: 'jewels' }
 // Ship class (1-6) that unlocks each thing, derived from the original 1-15 unlock levels.
 export const tierOf = (u) => u <= 2 ? 1 : u <= 4 ? 2 : u <= 6 ? 3 : u <= 8 ? 4 : u <= 11 ? 5 : 6;
 const BIG = ['catapult', 'trebuchet', 'ballista', 'mill2', 'mill3', 'still3', 'crane', 'trawler', 'divebell', 'tempest', 'kraken', 'scanner'];   // 2x2 deck footprint
-ASSETS.forEach(a => { a.cur = CAT_CUR[a.cat]; a.unlock = tierOf(a.unlock); a.size = BIG.includes(a.id) ? 2 : 1; });
-PIRATES.forEach(p => { p.unlock = tierOf(p.unlock); });
+ASSETS.forEach(a => { a.cur = CAT_CUR[a.cat]; a.unlock = tierOf(a.unlock); a.size = BIG.includes(a.id) ? 2 : 1; a.model = a.id; });   // every asset has its own 3D model (assets3d.js)
+PIRATES.forEach(p => { p.unlock = tierOf(p.unlock); p.look.id = p.id; });
 
 // Built-in structures every ship has (not purchasable).
 export const BRIDGE = { id: 'bridge', name: "Captain's Bridge", kind: 'struct', model: 'bridge', hp: 900, weight: 6 };

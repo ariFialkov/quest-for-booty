@@ -8,6 +8,7 @@ import { Harbor } from './harbor.js';
 import { Scout } from './scout.js';
 import { shipSpec, MAX_TIER, sizeOf } from './ships.js';
 import { sfx } from './sfx.js';
+import { thumbImg } from './thumbs.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const canvas = $('#c'), home = $('#home'), hud = $('#battle-hud'), scoutEl = $('#scout'), sheet = $('#sheet'), washEl = $('#wash');
@@ -76,7 +77,7 @@ function renderEditCard(e) {
   if (a.kind !== 'trap') rows.push(`❤️ <b>${a.hp}</b> health`);
   if (a.produces) rows.push(`${CUR[a.produces.cur].icon} <b>+${a.produces.perHour}</b>/h`);
   const role = a.kind === 'trap' ? '🪤 Hidden trap — raiders can\'t see it when scouting' : a.kind === 'gun' ? '🔫 Defence — fires at boarders in range' : a.kind === 'prod' ? '⚙️ Production — tap its tag to collect' : '🧱 Structure — raiders must break it';
-  el.innerHTML = `<div class="ec-head"><b>${a.name}</b><span class="own">${n}×${n}</span><button class="x dark" id="ec-x">✕</button></div>
+  el.innerHTML = `<div class="ec-head">${thumbImg('a', a.id)}<b>${a.name}</b><span class="own">${n}×${n}</span><button class="x dark" id="ec-x">✕</button></div>
     <small class="ec-role">${role}</small><p>${a.desc}</p><div class="ec-stats">${rows.map(r => `<span>${r}</span>`).join('')}</div>
     <small class="ec-tip">${e.done ? '🔨 Under construction. ' : ''}Drag it to move it. Green = fits, red = blocked.</small>`;
   el.style.display = '';
@@ -228,8 +229,8 @@ function shopSheet(tab = 'defense') {
     if (tab === 'ship') {
       const cur = St.spec(), nx = St.nextShip(), sb = St.S.shipBuild;
       const un = nx ? St.unlocksAt(nx.tier) : null;
-      body = `<div class="shipnow"><div class="lvl-badge">${cur.tier}</div><div><b>${cur.name}</b><small>${cur.L}m hull · ${cur.masts.length} mast${cur.masts.length > 1 ? 's' : ''} · ${cur.free} deck cells · wager cap ${maxWagerForLevel(cur.tier)} 🪙</small></div></div>
-        ${nx ? `<div class="card shipnext"><div class="c-head"><b>Refit to ${nx.name}</b><span class="own">Class ${nx.tier}</span></div>
+      body = `<div class="shipnow">${thumbImg('s', cur.tier, 'th big')}<div class="lvl-badge">${cur.tier}</div><div><b>${cur.name}</b><small>${cur.L}m hull · ${cur.masts.length} mast${cur.masts.length > 1 ? 's' : ''} · ${cur.free} deck cells · wager cap ${maxWagerForLevel(cur.tier)} 🪙</small></div></div>
+        ${nx ? `<div class="card shipnext"><div class="c-head">${thumbImg('s', nx.tier, 'th big')}<b>Refit to ${nx.name}</b><span class="own">Class ${nx.tier}</span></div>
           <p>Your ship is the heart of everything: a bigger class adds deck space, new areas and attachments, and unlocks new defences and crew.</p>
           <div class="ec-stats"><span>📐 Deck cells <b>${cur.free} → ${nx.free}</b></span><span>🪙 Wager cap <b>${maxWagerForLevel(cur.tier)} → ${maxWagerForLevel(nx.tier)}</b></span><span>⚔️ Raid party <b>${raidPartyCap(cur.tier)} → ${raidPartyCap(nx.tier)}</b></span><span>🛡️ Defenders <b>${defenderSlots(cur.tier)} → ${defenderSlots(nx.tier)}</b></span></div>
           <small class="stat"><b>Adds:</b> ${nx.adds.join(' · ')}</small>
@@ -241,7 +242,7 @@ function shopSheet(tab = 'defense') {
     } else body = `<p class="hint">Deck space: <b>${St.freeCells()}</b> cells free. New builds drop onto a free spot — drag them wherever you like afterwards.</p><div class="cards">${ASSETS.filter(a => a.cat === tab).map(a => {
         const have = St.assetCount(a.id), locked = lvl < a.unlock, full = have >= a.max;
         const stat = a.produces ? `+${a.produces.perHour}/h ${CUR[a.produces.cur].icon}` : a.kind === 'trap' ? `🪤 hidden · ${a.dmg} dmg` : a.dmg ? `⚔️ ${a.dmg} · 🎯 ${a.range} · ❤️ ${a.hp}` : `❤️ ${a.hp}`;
-        return `<div class="card ${locked ? 'locked' : ''}"><div class="c-head"><b>${a.name}</b><span class="own">${have}/${a.max}</span></div><p>${a.desc}</p><small class="stat">${stat} · 📐 ${a.size}×${a.size} · 🔨 ${St.buildSeconds(a)}s</small>
+        return `<div class="card ${locked ? 'locked' : ''}"><div class="c-head">${thumbImg('a', a.id)}<b>${a.name}</b><span class="own">${have}/${a.max}</span></div><p>${a.desc}</p><small class="stat">${stat} · 📐 ${a.size}×${a.size} · 🔨 ${St.buildSeconds(a)}s</small>
           <div class="c-buy">${locked ? `<span class="lock">🔒 Needs a ${shipSpec(a.unlock).name}</span>` : full ? '<span class="lock">Maxed</span>' :
             `<button class="btn small" data-id="${a.id}" ${St.canAfford(a.cost, a.cur) ? '' : 'disabled'}>${cost(a.cost, a.cur)}</button><button class="btn small gold" data-id="${a.id}" data-g="1" ${St.S.gold >= St.goldPrice(a.cost, a.cur) ? '' : 'disabled'}>🪙 ${St.goldPrice(a.cost, a.cur)}</button>`}</div></div>`; }).join('')}</div>`;
     el.innerHTML = `<div class="tabs">${Object.entries(tabs).map(([k, v]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${v}</button>`).join('')}</div>${body}`;
@@ -262,7 +263,7 @@ function crewSheet() {
     el.innerHTML = `<p class="hint">All ${St.crewCount()} of your pirates can raid (up to ${raidPartyCap(lvl)} per raid). ${defenderSlots(lvl)} stay on deck to defend. Each type boards its own way and goes for its own kind of target.</p>
       <div class="cards">${PIRATES.map(p => {
         const c = St.S.crew[p.id], n = c?.n || 0, locked = lvl < p.unlock, full = n >= (p.max || 12), canUp = c && n && c.tier < p.upgrades.length;
-        return `<div class="card ${locked ? 'locked' : ''}"><div class="c-head"><i class="face" style="background:${p.look.body}">${p.name[0]}</i><b>${n ? St.pirateTitle(p.id) : p.name}</b><span class="own">×${n}</span></div><p>${p.desc}</p>
+        return `<div class="card ${locked ? 'locked' : ''}"><div class="c-head">${thumbImg('p', p.id)}<b>${n ? St.pirateTitle(p.id) : p.name}</b><span class="own">×${n}</span></div><p>${p.desc}</p>
           <small class="stat">⚔️ ${p.dmg} · ❤️ ${p.hp} · 🎯 ${p.range} · 👟 ${p.speed}</small>
           <small class="stat">${PREFS[p.pref].icon} Goes for: <b>${PREFS[p.pref].label}</b> · ${BOARD_LABEL[p.board]}</small>
           <div class="c-buy">${locked ? `<span class="lock">🔒 Needs a ${shipSpec(p.unlock).name}</span>` : `

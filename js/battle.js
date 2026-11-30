@@ -12,6 +12,7 @@ import { PIRATE, PIRATES, ASSET, BRIDGE, MAINMAST, ITEMS, goldValue, defenderSlo
 import { curveAt } from './outcome.js';
 import { Orbit } from './orbit.js';
 import { sfx } from './sfx.js';
+import { thumb, thumbImg } from './thumbs.js';
 
 const TEAM = { you: '#ffd60a', ally: '#7bf1a8', foe: '#7b2ff7' };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -174,7 +175,7 @@ export class Battle {
     });
     deck.addEventListener('pointermove', (e) => {
       const d = this.drag; if (!d) return;
-      if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 12) { d.moved = true; this.el.ghost.textContent = d.card.item ? d.card.icon : PIRATE[d.card.type].name[0]; this.el.ghost.style.background = d.card.item ? '#fff' : PIRATE[d.card.type].look.body; this.el.ghost.classList.add('show'); }
+      if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 12) { d.moved = true; if (d.card.item) this.el.ghost.textContent = d.card.icon; else this.el.ghost.innerHTML = thumbImg('p', d.card.type); this.el.ghost.classList.add('show'); }
       if (d.moved) {
         const p = this.worldAt(e.clientX, e.clientY), ok = p && this.canPlace(d.card, p.x, p.z);
         this.el.ghost.style.transform = `translate(${e.clientX}px,${e.clientY}px) translate(-50%,-120%)`;
@@ -533,7 +534,7 @@ export class Battle {
       if (!t.armed) continue;
       for (const u of this.units) if (u.team === 'A' && u.state === 'fight' && Math.hypot(u.x - t.x, u.z - t.z) < 0.9) {
         t.armed = false; t.mesh.visible = true;
-        if (t.def.model === 'keg') { this.explode(t.x, t.y + 0.4, t.z, 0.9); this.root.remove(t.mesh); } else sfx.hit();
+        if (t.def.id === 'kegs' || t.def.id === 'smoke') { this.explode(t.x, t.y + 0.4, t.z, 0.9); this.root.remove(t.mesh); } else sfx.hit();
         for (const v of this.units) if (v.team === 'A' && v.state === 'fight' && Math.hypot(v.x - t.x, v.z - t.z) < 1.7) this.hurt(v, t.def.dmg);
         break;
       }
@@ -722,7 +723,7 @@ export class Battle {
         this.deckKey = key;
         el.deck.innerHTML = this.hand.map(c => {
           const p = c.item ? null : PIRATE[c.type];
-          return `<button data-k="${c.key}" class="${c === this.sel ? 'on' : ''} ${c.n <= 0 ? 'out' : ''} ${c.item ? 'item' : ''}"><i style="background:${p ? p.look.body : '#fff'}">${p ? p.name[0] : c.icon}</i><b>${p ? p.name.split(' ').slice(-1)[0] : c.name}</b><em>×${c.n}</em></button>`; }).join('');
+          return `<button data-k="${c.key}" class="${c === this.sel ? 'on' : ''} ${c.n <= 0 ? 'out' : ''} ${c.item ? 'item' : ''}">${p ? thumbImg('p', c.type) : `<i>${c.icon}</i>`}<b>${p ? p.name.split(' ').slice(-1)[0] : c.name}</b><em>×${c.n}</em></button>`; }).join('');
         const sc = this.sel;
         el.hint.textContent = !sc ? 'Pick a card, or tap a pirate to follow them' : sc.item ? sc.desc : `${PIRATE[sc.type].name}: drag onto your ship or a captured deck`;
       }

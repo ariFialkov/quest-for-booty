@@ -75,7 +75,11 @@ All three are tuned to ~95% return to player in `HOUSE` (`js/data.js`).
 | `js/state.js` | Save game, economy, ship level, rivals, incoming raids |
 | `js/battle.js` | Real-time battle, director, HUD |
 | `js/ships.js` | Ship classes, deck grid, procedural ship builder, layout helpers |
-| `js/models.js` | Procedural pirates, deck assets, sea and sky |
+| `js/build.js` | Shared geometry builder (vertex-coloured, flat-shaded meshes) used by ships, assets and pirates |
+| `js/assets3d.js` | One detailed model per deck asset (45 + bridge, mast collar, crate, rubble) |
+| `js/pirates3d.js` | One detailed model per crew type: outfit, hat, beard, weapon; limbs animate |
+| `js/thumbs.js` | Portraits rendered from the 3D models for shop, crew and battle cards |
+| `js/models.js` | Sea, sky and islands |
 | `js/harbor.js`, `js/scout.js`, `js/main.js` | Harbour and scouting scenes, menus, screen flow |
 | `sw.js`, `manifest.webmanifest` | PWA shell (bump `VERSION` in `sw.js` on each deploy) |
 
