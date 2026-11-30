@@ -7,13 +7,17 @@ import { dressShip, entryPos, sizeOf, fits, cellsMesh, faceOut } from './ships.j
 import * as St from './state.js';
 import { Orbit } from './orbit.js';
 import { animatePirate, animateAsset } from './anim.js';
+import { icon } from './icons.js';
+import { showTip, hideTip, assetTip, pirateTip } from './tip.js';
 
 const v3 = new T.Vector3(), ray = new T.Raycaster(), ndc = new T.Vector2();
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export class Harbor {
   constructor(world, camera, canvas, tagLayer, hooks = {}) {
-    Object.assign(this, { world, camera, tagLayer, hooks });
+    Object.assign(this, { world, camera, canvas, tagLayer, hooks });
+    this.onHover = (e) => this.hover(e); this.onLeave = () => hideTip();
+    canvas.addEventListener('pointermove', this.onHover); canvas.addEventListener('pointerleave', this.onLeave);
     this.root = new T.Group(); world.scene.add(this.root);
     this.portrait = innerWidth < innerHeight;
     this.orbit = new Orbit(camera, canvas, { target: { x: 0, y: 3.4, z: 0 }, az: 0.75, pol: 0.98, r: 30, minR: 9, maxR: 110,
@@ -56,7 +60,7 @@ export class Harbor {
     for (const [id, c] of Object.entries(S.crew)) for (let k = 0; k < c.n && i < 16; k++, i++) {
       const mesh = makePirate(PIRATE[id].look, '#ffd60a'); ship.add(mesh);
       const job = jobs.shift() || { kind: i % 3 === 0 ? 'carry' : 'swab' }, st = cells[Math.floor(Math.random() * cells.length)];
-      const w = { mesh, job, x: st.x, z: st.z, wait: 0, ph: Math.random() * 6, anim: { act: 'idle', t: Math.random() * 9, phase: 0, q: 0, hit: 0, seed: Math.random() * 9, armed: false } };
+      const w = { id, tier: c.tier, mesh, job, x: st.x, z: st.z, wait: 0, ph: Math.random() * 6, anim: { act: 'idle', t: Math.random() * 9, phase: 0, q: 0, hit: 0, seed: Math.random() * 9, armed: false } };
       if (job.x != null) { const side = Math.abs(job.z) > 1; w.tx = job.at ? job.x : job.x + (side ? 0 : (job.x > s.hatch.x ? -0.95 : 0.95)); w.tz = job.at ? job.z : job.z + (side ? -Math.sign(job.z) * 0.95 : 0); }
       if (job.kind === 'carry') { const crate = makeAsset('crate'); crate.scale.setScalar(0.4); crate.position.set(0, 1.12, 0); mesh.add(crate); }
       this.crew.push(w);
@@ -132,6 +136,17 @@ export class Harbor {
     if (moved) this.hooks.onMoved?.();
     this.rebuild();
   }
+  /** Hover card: what an asset is and does, or who a crew member is and what they're up to. */
+  hover(e) {
+    if (e.pointerType !== 'mouse' || this.dragging || this.orbit.pts.size) return hideTip();
+    const en = this.pick(e.clientX, e.clientY, 34);
+    if (en) return showTip(assetTip(ASSET[en.id], { tier: +(/(\d)$/.exec(en.id)?.[1] || 1) }), e.clientX, e.clientY);
+    let best = null, bd = 30;
+    for (const c of this.crew) { const [x, y] = this.screenOf(c.x, DECK_Y + this.s.deckH(c.x) + 0.6, c.z), d = Math.hypot(x - e.clientX, y - e.clientY); if (d < bd) { bd = d; best = c; } }
+    if (!best) return hideTip();
+    const JOB = { build: 'Building', work: 'Working', helm: 'At the helm', lookout: 'On watch', carry: 'Hauling cargo', swab: 'Swabbing the deck' };
+    showTip(pirateTip(PIRATE[best.id], { lvl: best.tier + 1, note: JOB[best.job.kind] }), e.clientX, e.clientY);
+  }
   // ---------- economy tags ----------
   collect(id, el) {
     const got = St.collect(id);
@@ -141,20 +156,20 @@ export class Harbor {
     this.refreshTags();
   }
   refreshTags() {
-    const now = Date.now();
+    const now = Date.now(), set = (e, h) => { if (e._h !== h) { e._h = h; e.innerHTML = h; } };
     for (const s of this.sites) {
       const sp = s.el.children[1], bar = s.el.querySelector('i');
       if (s.kind === 'build') {
         const left = Math.max(0, (s.e.done - now) / 1000), tot = (s.e.done - s.e.start) / 1000;
-        sp.textContent = `🔨 ${mmss(left)}`; bar.style.width = (100 - left / tot * 100).toFixed(0) + '%';
+        set(sp, icon('hammer') + mmss(left)); bar.style.width = (100 - left / tot * 100).toFixed(0) + '%';
       } else if (s.kind === 'store') {
         const amt = Math.floor(St.S.stores[s.a.id] || 0), cap = St.storeCap(s.a.id);
-        sp.textContent = `${CUR[s.a.produces.cur].icon} ${amt}`; bar.style.width = Math.min(100, (St.S.stores[s.a.id] || 0) / cap * 100).toFixed(0) + '%';
+        set(sp, icon(CUR[s.a.produces.cur].icon) + amt); bar.style.width = Math.min(100, (St.S.stores[s.a.id] || 0) / cap * 100).toFixed(0) + '%';
         s.el.classList.toggle('ready', amt >= 1); s.el.classList.toggle('full', amt >= Math.floor(cap));
       }
     }
     const sb = St.S.shipBuild;
-    if (this.shipTag && sb) { const left = Math.max(0, (sb.done - now) / 1000); this.shipTag.firstChild.textContent = `⚓ Refitting to ${St.nextShip().name} ${mmss(left)}`; this.shipTag.querySelector('i').style.width = (100 - left * 1000 / (sb.done - sb.start) * 100).toFixed(0) + '%'; }
+    if (this.shipTag && sb) { const left = Math.max(0, (sb.done - now) / 1000); set(this.shipTag.firstChild, `${icon('ship')}${St.nextShip().name} ${mmss(left)}`); this.shipTag.querySelector('i').style.width = (100 - left * 1000 / (sb.done - sb.start) * 100).toFixed(0) + '%'; }
   }
   update(dt) {
     const t = performance.now() / 1000, s = this.s;
@@ -193,5 +208,5 @@ export class Harbor {
     }
     if (this.shipTag) { const [x, y] = this.screenOf(s.bridge.x, DECK_Y + s.deckH(s.bridge.x) + 4, 0); this.shipTag.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`; }
   }
-  dispose() { this.orbit.dispose(); this.world.scene.remove(this.root); this.tagLayer.innerHTML = ''; this.tagLayer.classList.remove('edit'); }
+  dispose() { hideTip(); this.canvas.removeEventListener('pointermove', this.onHover); this.canvas.removeEventListener('pointerleave', this.onLeave); this.orbit.dispose(); this.world.scene.remove(this.root); this.tagLayer.innerHTML = ''; this.tagLayer.classList.remove('edit'); }
 }

@@ -1,12 +1,12 @@
 // Static game data: currencies, pirates, assets, names, house config.
 // Values the design doc left blank are filled with starting values here.
 
-export const CUR = {
-  gold:   { name: 'Gold',      icon: '🪙', color: '#ffc93c' },
-  silver: { name: 'Silver',    icon: '🥈', color: '#b8c4d6' },
-  powder: { name: 'Gunpowder', icon: '🧨', color: '#ff7a59' },
-  rum:    { name: 'Rum',       icon: '🥃', color: '#c9783a' },
-  jewels: { name: 'Jewels',    icon: '💎', color: '#5ad1ff' },
+export const CUR = {       // icon = name in icons.js
+  gold:   { name: 'Gold',      icon: 'gold',   color: '#ffc93c' },
+  silver: { name: 'Silver',    icon: 'silver', color: '#b8c4d6' },
+  powder: { name: 'Gunpowder', icon: 'powder', color: '#ff7a59' },
+  rum:    { name: 'Rum',       icon: 'rum',    color: '#c9783a' },
+  jewels: { name: 'Jewels',    icon: 'jewels', color: '#5ad1ff' },
 };
 
 // How much of each currency one gold buys (doc: 100:1, 40:1, 25:1; jewels filled in).
@@ -63,18 +63,18 @@ export const PIRATES = [
 export const PIRATE = Object.fromEntries(PIRATES.map(p => [p.id, p]));
 // Archetype behaviour: what each pirate goes for once aboard, and how they get across.
 export const PREFS = {
-  crew: { label: 'Enemy crew', icon: '⚔️' }, guns: { label: 'Guns & defences', icon: '🔫' }, structs: { label: 'Any structure', icon: '🔨' },
-  loot: { label: 'Mills, stills & mines', icon: '💰' }, bridge: { label: "Captain's bridge", icon: '🏴‍☠️' },
+  crew: { label: 'Enemy crew', icon: 'swords' }, guns: { label: 'Guns', icon: 'gun' }, structs: { label: 'Structures', icon: 'wall' },
+  loot: { label: 'Mills, stills, mines', icon: 'gear' }, bridge: { label: 'The bridge', icon: 'flag' },
 };
 const PREF = { bo: 'crew', ivan: 'crew', bros: 'crew', cook: 'crew', pete: 'crew', gunnar: 'crew', croc: 'crew', jack: 'guns', lou: 'guns', bart: 'guns', whaler: 'guns', mcgear: 'guns', crab: 'guns',
   connor: 'structs', monkey: 'structs', cannonier: 'structs', carl: 'loot', pablo: 'bridge', clash: 'bridge', bluebeard: 'bridge', davy: 'bridge' };
 const BOARD = { jack: 'grapple', bart: 'grapple', whaler: 'grapple', lou: 'swing', monkey: 'swing', pete: 'swing', mcgear: 'swing', cannonier: 'cannon', crab: 'cannon', pablo: 'cannon' };
-export const BOARD_LABEL = { plank: '🪵 Walks the plank', grapple: '🪝 Grapples across', swing: '🪢 Swings over', cannon: '💥 Fired from a cannon' };
+export const BOARD_LABEL = { plank: 'Walks the plank', grapple: 'Grapples across', swing: 'Swings over', cannon: 'Fired from a cannon' };
 PIRATES.forEach(p => { p.costCur = p.costCur || 'rum'; p.pref = PREF[p.id] || 'crew'; p.board = BOARD[p.id] || 'plank'; });
 // Battle items: every raid carries a fixed supply.
 export const ITEMS = [
-  { key: 'broadside', name: 'Broadside', icon: '💣', n: 3, desc: 'Cannon volley on any part of the enemy ship.' },
-  { key: 'rum', name: 'Rum', icon: '🥃', n: 2, desc: 'Heals your pirates around the drop point.' },
+  { key: 'broadside', name: 'Broadside', icon: 'bomb', n: 3, desc: 'Cannon volley anywhere on the enemy ship' },
+  { key: 'rum', name: 'Rum', icon: 'rum', n: 2, desc: 'Heals your pirates around the drop' },
 ];
 export const PROD_SPEED = 12;   // prototype pacing: production runs 12x the listed hourly rate so the harbour stays lively
 

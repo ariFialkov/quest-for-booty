@@ -56,7 +56,7 @@ The battle (`js/battle.js`) is then staged to land on that result:
 - at the planned end the fight closes by bridge destruction, a wiped boarding party, or the clock.
 
 Troop and item placement changes how the fight looks, not what it pays. Rival and allied captains are bots.
-The in-game **How it works** screen states all of this to the player, along with the win chances and return-to-player.
+The tutorial says the result is a random draw at the wager step, and **Help → Fair play** states all of this to the player along with the win chances and return-to-player.
 
 | Mode | Rule | Payout |
 | --- | --- | --- |
@@ -79,6 +79,9 @@ All three are tuned to ~95% return to player in `HOUSE` (`js/data.js`).
 | `js/assets3d.js` | One detailed model per deck asset (45 + bridge, mast collar, crate, rubble) |
 | `js/pirates3d.js` | One detailed model per crew type: outfit, hat, beard, weapon; limbs animate |
 | `js/anim.js` | Procedural animation: pirate skeleton poses (gait, combat by weapon, boarding, death, jobs) and moving asset parts |
+| `js/icons.js` | Custom SVG icon set (the game uses no emoji) |
+| `js/tutorial.js` | First-run guided tour: points at real controls and advances on real actions |
+| `js/tip.js` | Hover info cards for assets and crew |
 | `js/thumbs.js` | Portraits rendered from the 3D models for shop, crew and battle cards |
 | `js/models.js` | Sea, sky and islands |
 | `js/harbor.js`, `js/scout.js`, `js/main.js` | Harbour and scouting scenes, menus, screen flow |

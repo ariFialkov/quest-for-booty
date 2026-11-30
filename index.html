@@ -5,43 +5,46 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Quest for Booty</title>
 <meta name="description" content="Build your pirate ship, recruit a crew and raid the seas.">
-<meta name="theme-color" content="#2f9bff">
+<meta name="theme-color" content="#1a2238">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/ui.css">
 </head>
 <body>
 <canvas id="c"></canvas>
 
 <div id="home" class="layer">
   <div id="home-tags" class="h-tags"></div>
-  <div id="top" class="top"></div>
-    <div class="side-btns">
-    <button id="edit-btn" class="pill">🛠 Edit deck</button>
-    <button id="idle-btn" class="pill">🛟 Go idle</button>
-    <button id="mute-btn" class="pill round">🔊</button>
+  <div class="top"><button id="ship-card" class="panel shipcard"></button><div id="chips" class="chips"></div></div>
+  <div class="side">
+    <button id="edit-btn" class="rbtn" data-tip="Edit deck"></button>
+    <button id="idle-btn" class="rbtn" data-tip="Go idle: no raids for 72h"></button>
+    <button id="mute-btn" class="rbtn" data-tip="Sound"></button>
+    <button id="help-btn" class="rbtn" data-tip="Help"></button>
   </div>
-  <div id="edit-card" class="edit-card" style="display:none"></div>
-  <div class="home-bottom">
-    <button id="sail" class="btn big red">⚔️ ATTACK</button>
-    <nav class="nav">
-      <button id="nav-shop"><span>⚓</span>Shipyard</button>
-      <button id="nav-crew"><span>🏴‍☠️</span>Crew</button>
-      <button id="nav-rep"><span>📜</span>Reports<i id="rep-badge" class="badge"></i></button>
-      <button id="nav-info"><span>ℹ️</span>Info</button>
+  <div id="edit-card" class="panel edit-card" style="display:none"></div>
+  <div class="dock">
+    <nav class="nav panel">
+      <button id="nav-shop"></button>
+      <button id="nav-crew"></button>
+      <button id="nav-rep"></button>
     </nav>
+    <button id="sail" class="btn red attack"></button>
   </div>
 </div>
 
 <div id="battle-hud" class="layer" style="display:none"></div>
 <div id="scout" class="layer" style="display:none"></div>
 <div id="sheet" class="sheet"></div>
-<div id="wash" class="wash"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-<div id="toast" class="toast"></div>
+<div id="tip" class="tip panel"></div>
+<div id="tut-ring" class="tut-ring"></div>
+<div id="tut" class="tut panel"></div>
+<div id="wash" class="wash"></div>
+<div id="toast" class="toast glass"></div>
 
 <script type="module" src="js/main.js"></script>
 </body>
