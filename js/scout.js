@@ -3,6 +3,7 @@ import { T, makePirate, DECK_Y } from './models.js';
 import { PIRATE, PLAYER_PALETTE } from './data.js';
 import { dressShip, shipSpec } from './ships.js';
 import * as St from './state.js';
+import { animatePirate } from './anim.js';
 
 export class Scout {
   constructor(world, camera) {
@@ -14,7 +15,7 @@ export class Scout {
     this.lx = s.x1 - s.L * 0.2; this.ly = DECK_Y + s.deckH(this.lx);
     let i = 0;
     for (const [id, c] of Object.entries(St.S.crew)) for (let k = 0; k < c.n && i < 5; k++, i++) {   // lookouts at the bow rail
-      const p = makePirate(PIRATE[id].look, '#ffd60a'); p.position.set(this.lx - 0.4 + i * 0.7, this.ly + 0.06, -Math.max(0.3, s.hw(this.lx + i * 0.7) - 1.1)); p.rotation.y = Math.PI - 0.2; this.mine.add(p);
+      const p = makePirate(PIRATE[id].look, '#ffd60a'); p.position.set(this.lx - 0.4 + i * 0.7, this.ly + 0.06, -Math.max(0.3, s.hw(this.lx + i * 0.7) - 1.1)); p.rotation.y = Math.PI - 0.2; this.mine.add(p); (this.crew || (this.crew = [])).push({ p, a: { act: i === 0 ? 'lookout' : 'idle', t: i * 2.1, phase: 0, q: 0, hit: 0, seed: i * 1.7, armed: i % 2 === 1 } });
     }
     this.home = new T.Vector3(); this.rival = null; this.leaving = [];
   }
@@ -27,6 +28,7 @@ export class Scout {
   }
   update(dt) {
     const t = performance.now() / 1000;
+    for (const c of this.crew || []) { c.a.t += dt; animatePirate(c.p, c.a, dt); }
     this.mine.position.y = Math.sin(t * 0.9) * 0.08; this.mine.rotation.x = Math.sin(t * 0.7) * 0.015;
     if (this.rival) {
       const g = this.rival; g.userData.in = Math.min(1, g.userData.in + dt / 1.1);

@@ -78,6 +78,7 @@ All three are tuned to ~95% return to player in `HOUSE` (`js/data.js`).
 | `js/build.js` | Shared geometry builder (vertex-coloured, flat-shaded meshes) used by ships, assets and pirates |
 | `js/assets3d.js` | One detailed model per deck asset (45 + bridge, mast collar, crate, rubble) |
 | `js/pirates3d.js` | One detailed model per crew type: outfit, hat, beard, weapon; limbs animate |
+| `js/anim.js` | Procedural animation: pirate skeleton poses (gait, combat by weapon, boarding, death, jobs) and moving asset parts |
 | `js/thumbs.js` | Portraits rendered from the 3D models for shop, crew and battle cards |
 | `js/models.js` | Sea, sky and islands |
 | `js/harbor.js`, `js/scout.js`, `js/main.js` | Harbour and scouting scenes, menus, screen flow |

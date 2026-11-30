@@ -2,7 +2,7 @@
 // A ship is the player's "town hall": upgrading it adds deck areas (more grid cells), masts and attachments,
 // and unlocks new assets and crew. Rival ships use the same classes.
 import { T, DECK_Y, makeAsset } from './models.js';
-import { Bk, shade, mix, SOLID, SAIL, LINE } from './build.js';
+import { Bk, shade, mix, SOLID, SAIL, LINE, windify } from './build.js';
 import { ASSET } from './data.js';
 
 const H_Q = 1.1, H_P = 2.1, H_F = 0.75;
@@ -145,7 +145,7 @@ function buildMast(pal, s, m, tier, furled, mats) {
   if (m.spanker) { const c = mix(pal.sail, '#d8c9a8', 0.4); b.strut([0, 2.2, 0], [-s.B * 0.62, 2.5, 0], 0.07, 0.05, wood, 5); b.strut([0, h * 0.56, 0], [-s.B * 0.45, h * 0.72, 0], 0.06, 0.04, wood, 5);
     if (!furled) sail.quad([-0.15, 2.4, 0], [-s.B * 0.6, 2.6, 0.12], [-s.B * 0.44, h * 0.7, 0.12], [-0.15, h * 0.55, 0], c); }
   // pennant
-  b.quad([0, h - 0.05, 0], [-1.5 - tier * 0.12, h - 0.25, 0.05], [-1.5 - tier * 0.12, h - 0.32, 0.05], [0, h - 0.55, 0], pal.flag);
+  { const L = 1.6 + tier * 0.14, n = 6; for (let i = 0; i < n; i++) { const a = i / n, c = (i + 1) / n, ya = 0.25 * (1 - a), yc = 0.25 * (1 - c); sail.quad([-a * L, h - 0.3 + ya, 0], [-c * L, h - 0.3 + yc, 0], [-c * L, h - 0.3 - yc, 0], [-a * L, h - 0.3 - ya, 0], i % 2 ? shade(pal.flag, 0.9) : pal.flag); } }
   // shrouds + ratlines
   const hw = s.hwHull(m.x) * 0.96;
   for (const sd of [-1, 1]) {
@@ -254,7 +254,7 @@ export function buildShip(pal, tier, { furled = false, mastOpacity = 1 } = {}) {
   const stay = [...spr1, fm.x, fy + fm.h * 0.95, 0]; for (let i = 0; i < s.mastPos.length - 1; i++) { const a = s.mastPos[i], c = s.mastPos[i + 1]; stay.push(a.x, DECK_Y + s.deckH(a.x) + a.h * 0.95, 0, c.x, DECK_Y + s.deckH(c.x) + c.h * 0.95, 0); }
   G.add(new T.LineSegments(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(stay, 3)), LINE));
   // ghosted rigging keeps the deck readable in battle
-  const ghost = (m, o) => { const c = m.clone(); c.transparent = true; c.opacity = o; c.depthWrite = false; return c; };
+  const ghost = (m, o) => { const c = m.clone(); c.transparent = true; c.opacity = o; c.depthWrite = false; return m === SAIL ? windify(c) : c; };
   const mats = mastOpacity < 1 ? { solid: ghost(SOLID, mastOpacity), sail: ghost(SAIL, mastOpacity), line: ghost(LINE, mastOpacity * 0.6) } : { solid: SOLID, sail: SAIL, line: LINE };
   const masts = s.mastPos.map(m => { const g = buildMast(pal, s, m, tier, furled, mats); g.position.set(m.x, DECK_Y + s.deckH(m.x), 0); G.add(g); return g; });
   G.userData = { spec: s, masts };
@@ -271,7 +271,7 @@ export function makeBridge(pal, tier) {
 /** A ship with its bridge and laid-out assets, for the harbour and scouting views. */
 export function dressShip(pal, tier, layout, { traps = true, furled = false } = {}) {
   const ship = buildShip(pal, tier, { furled }), s = ship.userData.spec, meshes = new Map();
-  ship.add(makeBridge(pal, tier));
+  ship.userData.bridge = makeBridge(pal, tier); ship.add(ship.userData.bridge);
   for (const e of layout) {
     const a = ASSET[e.id]; if (!a || (a.kind === 'trap' && !traps)) continue;
     const p = entryPos(s, e), m = makeAsset(a.model, pal); m.position.set(p.x, p.y + 0.02, p.z);

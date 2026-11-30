@@ -10,6 +10,22 @@ export const SOLID = new T.MeshLambertMaterial({ vertexColors: true, flatShading
 export const SAIL = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: T.DoubleSide, transparent: true, opacity: 0.9 });
 export const LINE = new T.LineBasicMaterial({ color: '#4a3a28', transparent: true, opacity: 0.7 });
 const _v = new T.Vector3();
+// Sails breathe in the wind and pennants flutter: a small vertex displacement shared by every sail mesh.
+const uT = { value: 0 };
+export function windify(m) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uT = uT;
+    sh.vertexShader = 'uniform float uT;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      float bw = smoothstep(0.15, 0.6, position.x);
+      transformed.x += sin(uT * 1.4 + position.y * 0.9 + position.z * 0.7) * 0.09 * bw;
+      float fl = smoothstep(0.15, 1.5, -position.x);
+      transformed.z += sin(uT * 7.0 + position.x * 4.5) * 0.17 * fl; transformed.y += cos(uT * 5.0 + position.x * 3.0) * 0.05 * fl;`);
+  };
+  m.customProgramCacheKey = () => 'wind';
+  return m;
+}
+windify(SAIL);
+export const tickWind = (t) => { uT.value = t; };
 
 export class Bk {
   constructor() { this.p = []; this.c = []; this.m = null; }

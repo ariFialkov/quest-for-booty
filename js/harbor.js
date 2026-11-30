@@ -6,6 +6,7 @@ import { ASSET, PIRATE, PLAYER_PALETTE, CUR } from './data.js';
 import { dressShip, entryPos, sizeOf, fits, cellsMesh, faceOut } from './ships.js';
 import * as St from './state.js';
 import { Orbit } from './orbit.js';
+import { animatePirate, animateAsset } from './anim.js';
 
 const v3 = new T.Vector3(), ray = new T.Raycaster(), ndc = new T.Vector2();
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -26,7 +27,7 @@ export class Harbor {
     const S = St.S, s = this.s = St.spec();
     if (this.tier !== S.ship) { this.tier = S.ship; this.orbit.r = s.L * (this.portrait ? 2.1 : 1.35) + 5; }
     const ship = this.ship = dressShip(PLAYER_PALETTE, S.ship, St.built(), { furled: true }); this.root.add(ship);
-    this.meshes = ship.userData.assetMeshes; this.spin = []; this.sites = []; const jobs = [], seenStore = new Set();
+    this.meshes = ship.userData.assetMeshes; this.sites = []; const jobs = [], seenStore = new Set();
     for (const e of S.layout) {
       const a = ASSET[e.id], p = entryPos(s, e);
       let mesh = this.meshes.get(e.u);
@@ -36,7 +37,6 @@ export class Harbor {
         mesh.position.set(p.x, p.y + 0.02, p.z); ship.add(mesh); this.meshes.set(e.u, mesh);
         jobs.push({ x: p.x, z: p.z, kind: 'build' });
       } else {
-        if (mesh.userData.wheel) this.spin.push(mesh.userData.wheel);
         if (a.produces) jobs.push({ x: p.x, z: p.z, kind: 'work' });
       }
       const el = document.createElement('button'); el.className = 'htag';
@@ -56,7 +56,7 @@ export class Harbor {
     for (const [id, c] of Object.entries(S.crew)) for (let k = 0; k < c.n && i < 16; k++, i++) {
       const mesh = makePirate(PIRATE[id].look, '#ffd60a'); ship.add(mesh);
       const job = jobs.shift() || { kind: i % 3 === 0 ? 'carry' : 'swab' }, st = cells[Math.floor(Math.random() * cells.length)];
-      const w = { mesh, job, x: st.x, z: st.z, wait: 0, ph: Math.random() * 6 };
+      const w = { mesh, job, x: st.x, z: st.z, wait: 0, ph: Math.random() * 6, anim: { act: 'idle', t: Math.random() * 9, phase: 0, q: 0, hit: 0, seed: Math.random() * 9, armed: false } };
       if (job.x != null) { const side = Math.abs(job.z) > 1; w.tx = job.at ? job.x : job.x + (side ? 0 : (job.x > s.hatch.x ? -0.95 : 0.95)); w.tz = job.at ? job.z : job.z + (side ? -Math.sign(job.z) * 0.95 : 0); }
       if (job.kind === 'carry') { const crate = makeAsset('crate'); crate.scale.setScalar(0.4); crate.position.set(0, 1.12, 0); mesh.add(crate); }
       this.crew.push(w);
@@ -160,22 +160,22 @@ export class Harbor {
     const t = performance.now() / 1000, s = this.s;
     this.bob += ((this.edit ? 0 : 1) - this.bob) * Math.min(1, dt * 4);                 // hold the deck still while editing
     this.ship.position.y = Math.sin(t * 0.9) * 0.1 * this.bob; this.ship.rotation.x = Math.sin(t * 0.7) * 0.02 * this.bob;
-    for (const w of this.spin) w.rotation.z += dt * 1.5;
+    for (const st of this.sites) if (!st.e.done && !(this.dragging && st.e === this.sel)) { const m = this.meshes.get(st.e.u); if (m) animateAsset(m, st.e.id, {}, t, dt); }
+    animateAsset(this.ship.userData.bridge, 'bridge', {}, t, dt);
+    this.ship.userData.masts.forEach((m, i) => { m.rotation.z = Math.sin(t * 0.8 + i) * 0.01 * this.bob; });
     for (const c of this.crew) {
-      const P = c.mesh.userData.parts, roam = c.job.x == null;
-      if (roam) { c.wait -= dt; if (c.wait <= 0) { const q = this.roam[Math.floor(Math.random() * this.roam.length)]; c.tx = q.x; c.tz = q.z; c.wait = c.job.kind === 'swab' ? 2 + Math.random() * 3 : 4 + Math.random() * 5; } }
+      const roam = c.job.x == null, an = c.anim, kind = c.job.kind;
+      if (roam) { c.wait -= dt; if (c.wait <= 0) { const q = this.roam[Math.floor(Math.random() * this.roam.length)]; c.tx = q.x; c.tz = q.z; c.wait = kind === 'swab' ? 3 + Math.random() * 4 : 4 + Math.random() * 5; } }
       const dx = c.tx - c.x, dz = c.tz - c.z, d = Math.hypot(dx, dz), mv = d > 0.08;
-      if (mv) { const st = Math.min(d, dt * 1.6); c.x += dx / d * st; c.z += dz / d * st; c.mesh.rotation.y = Math.atan2(dx, dz); }
-      else if (!roam) {
-        if (c.job.kind === 'lookout') c.mesh.rotation.y = Math.PI / 2 + Math.sin(t * 0.5 + c.ph) * 0.9;
-        else if (c.job.kind === 'helm') c.mesh.rotation.y = -Math.PI / 2;
-        else c.mesh.rotation.y = Math.atan2(c.job.x - c.x, c.job.z - c.z);
-      }
-      const working = !mv && (c.job.kind === 'build' || c.job.kind === 'work');
-      if (P.legL) { const sw = mv ? Math.sin(t * 10 + c.ph) * 0.6 : 0; P.legL.rotation.x = sw; P.legR.rotation.x = -sw; }
-      if (P.armR) P.armR.rotation.x = working ? -1.2 - Math.sin(t * (c.job.kind === 'build' ? 9 : 4) + c.ph) * 0.9 : c.job.kind === 'carry' ? -2.9 : -0.5;
-      if (P.armL) P.armL.rotation.x = c.job.kind === 'carry' ? -2.9 : 0;
-      c.mesh.position.set(c.x, DECK_Y + 0.06 + s.deckH(c.x) + (working ? Math.abs(Math.sin(t * 4 + c.ph)) * 0.03 : 0), c.z);
+      let face = c.mesh.rotation.y;
+      if (mv) { const st = Math.min(d, dt * (kind === 'swab' ? 0.7 : 1.5)); c.x += dx / d * st; c.z += dz / d * st; face = Math.atan2(dx, dz); an.phase += st * 4.3 / c.mesh.scale.x; }
+      else if (!roam) face = kind === 'lookout' ? Math.PI / 2 : kind === 'helm' ? -Math.PI / 2 : Math.atan2(c.job.x - c.x, c.job.z - c.z);
+      let dr = face - c.mesh.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); c.mesh.rotation.y += dr * Math.min(1, dt * 8);
+      // what the pirate is doing decides the animation: hammering a build, cranking a still, at the helm, on watch...
+      an.act = kind === 'carry' ? 'carry' : kind === 'swab' ? 'swab' : mv ? 'walk' : kind === 'build' ? 'hammer' : kind === 'work' ? 'crank' : kind === 'lookout' ? 'lookout' : kind === 'helm' ? 'helm' : 'idle';
+      an.moving = mv; an.t += dt;
+      animatePirate(c.mesh, an, dt);
+      c.mesh.position.set(c.x, DECK_Y + 0.06 + s.deckH(c.x), c.z);
     }
     this.acc += dt;
     if (this.acc > 0.5 && !this.dragging) {

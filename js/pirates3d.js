@@ -39,6 +39,11 @@ function weapon(b, kind) {
     pts.forEach(([z, w], i) => { const y = -0.37 + i * i * 0.012; b.quad([0, py - pw, pz], [0, py + pw * 0.4, pz], [0, y + w * 0.4, z], [0, y - w, z], hex); b.quad([0.012, py - pw, pz], [0.012, py + pw * 0.4, pz], [0.012, y + w * 0.4, z], [0.012, y - w, z], edge); pz = z; pw = w; py = y; }); };
   const gun = (len, r, flare = 1, hex = IR) => { b.box(0, -0.4, 0.06, 0.05, 0.12, 0.07, WD); b.box(0, -0.35, 0.16, 0.055, 0.07, 0.24, WL); b.strut([0, -0.33, 0.2], [0, -0.33, 0.2 + len], r, r * flare, hex, 6); b.strut([0, -0.33, 0.19 + len], [0, -0.33, 0.2 + len + 0.005], r * flare * 0.6, r * flare * 0.6, '#000000', 5);
     b.box(0, -0.29, 0.2, 0.02, 0.04, 0.05, BR); b.strut([0, -0.39, 0.12], [0, -0.42, 0.18], 0.012, 0.012, BR, 4); };
+  // guns and the spyglass lie along the forearm, so they point where the arm points when it is raised to aim
+  if (['pistol', 'musket', 'blunderbuss', 'harpoon', 'scope'].includes(kind)) return b.at(0, -0.37, 0.04, Math.PI / 2, 0, 0, () => b.at(0, 0.34, -0.1, 0, 0, 0, () => weaponShape(b, kind, blade, gun)));
+  return weaponShape(b, kind, blade, gun);
+}
+function weaponShape(b, kind, blade, gun) {
   switch (kind) {
     case 'cutlass': blade(ST, '#e8eef4'); break;
     case 'bluecutlass': blade('#4cc9f0', '#bdeeff'); break;
@@ -61,23 +66,26 @@ function weapon(b, kind) {
     case 'map': b.box(0, -0.4, 0.14, 0.02, 0.2, 0.22, '#f4ecd8'); b.box(0.012, -0.38, 0.14, 0.004, 0.06, 0.08, '#8fd3a8'); break;
     case 'bag': b.box(0, -0.52, 0.04, 0.12, 0.2, 0.26, '#3a2a1c'); b.box(0.065, -0.52, 0.04, 0.01, 0.1, 0.1, '#f8f9fa'); b.box(0.07, -0.52, 0.04, 0.01, 0.03, 0.1, RED); b.box(0.07, -0.52, 0.04, 0.01, 0.1, 0.03, RED); rope(b, [[0, -0.42, -0.05], [0, -0.37, 0.04], [0, -0.42, 0.13]], 0.014, BLK); break;
   }
-  return H;
 }
 function rope(b, pts, r, hex) { for (let i = 0; i < pts.length - 1; i++) b.strut(pts[i], pts[i + 1], r, r, hex, 4); }
 const part = (fn) => { const b = new Bk(); fn(b); return b.mesh(); };
+const grp = (parent, x, y, z, ...kids) => { const g = new T.Group(); g.position.set(x, y, z); for (const m of kids) g.add(m); parent.add(g); return g; };
 
 function human(S, team) {
-  const G = new T.Group(), P = {}, skin = S.skin || (S.species === 'monkey' ? '#9c6b3f' : S.species === 'croc' ? '#52b788' : SKIN), k = S.bulk || 1;
+  const G = new T.Group(), R = { type: 'human' }, skin = S.skin || (S.species === 'monkey' ? '#9c6b3f' : S.species === 'croc' ? '#52b788' : SKIN), k = S.bulk || 1;
   const boots = S.boots || BOOT, shirt = S.shirt || WHITE, coat = S.coat, sleeve = S.sleeveless ? skin : coat || shirt;
-  // legs
-  const leg = (side) => part(b => {
-    if (S.peg && side > 0) { b.strut([0, 0, 0], [0, -0.1, 0], 0.085, 0.07, S.pants, 6); b.strut([0, -0.1, 0], [0, -0.34, 0], 0.04, 0.03, WL, 5); b.disc(0, -0.1, 0, 0.075, 0.03, IR, 6); return; }
-    b.strut([0, 0.02, 0], [0, -0.2, 0], 0.09 * k, 0.078, S.pants, 6); b.strut([0, -0.18, 0], [0, -0.33, 0], 0.085, 0.075, boots, 6); b.disc(0, -0.18, 0, 0.092, 0.035, shade(boots, 1.3), 6);
-    b.box(0, -0.31, 0.045, 0.14, 0.07, 0.22, boots); });
-  for (const s of [-1, 1]) { const m = leg(s); m.position.set(s * 0.1 * k, 0.34, 0); G.add(m); P[s > 0 ? 'legR' : 'legL'] = m; }
-  // torso + head
-  G.add(part(b => {
-    const r0 = 0.2 * k, r1 = 0.225 * k;
+  // skeleton: root > hips > (legs > shins) + torso > (head, arms > forearms). Geometry is authored in body space and
+  // shifted into each joint's local space so every joint rotates about its real pivot.
+  R.root = grp(G, 0, 0, 0); R.hips = grp(R.root, 0, 0.34, 0);
+  for (const s of [-1, 1]) {
+    const peg = S.peg && s > 0;
+    const thigh = part(b => { b.strut([0, 0.03, 0], [0, -0.19, 0], 0.092 * k, 0.078, S.pants, 6); b.ball(0, -0.18, 0, 0.076, 0.07, 0.076, S.pants, 6, 3); });
+    const shin = part(b => { if (peg) { b.disc(0, 0, 0, 0.075, 0.03, IR, 6); b.strut([0, 0, 0], [0, -0.16, 0], 0.04, 0.03, WL, 5); return; }
+      b.strut([0, 0.02, 0], [0, -0.15, 0], 0.085, 0.075, boots, 6); b.disc(0, 0, 0, 0.092, 0.035, shade(boots, 1.3), 6); b.box(0, -0.13, 0.045, 0.14, 0.07, 0.22, boots); });
+    const leg = grp(R.hips, s * 0.1 * k, 0, 0, thigh); R[s > 0 ? 'legR' : 'legL'] = leg; R[s > 0 ? 'shinR' : 'shinL'] = grp(leg, 0, -0.18, 0, shin);
+  }
+  const r0 = 0.2 * k, r1 = 0.225 * k;
+  R.torso = grp(R.hips, 0, 0, 0, part(b => b.at(0, -0.34, 0, 0, 0, 0, () => {
     b.strut([0, 0.3, 0], [0, 0.44, 0], r0 * 0.95, r0, S.pants, 8);
     b.strut([0, 0.42, 0], [0, 0.74, 0], r0, r1, shirt, 8);
     if (S.stripes) for (let i = 0; i < 3; i++) b.disc(0, 0.5 + i * 0.085, 0, r0 + 0.004 + i * 0.006, 0.035, S.stripes, 8);
@@ -98,8 +106,12 @@ function human(S, team) {
     if (S.bandolier) { b.quad([-r1 - 0.01, 0.76, 0.05], [-r1 + 0.07, 0.78, 0.09], [r0 + 0.01, 0.46, r0 * 0.6], [r0 - 0.06, 0.44, r0 * 0.6], WD); for (let i = 0; i < 4; i++) b.ball(-0.12 + i * 0.07, 0.69 - i * 0.065, r1 * 0.8 + 0.03, 0.022, 0.03, 0.02, BR, 4, 3); }
     if (S.sash) b.quad([-r1, 0.78, 0.06], [-r1 + 0.09, 0.8, 0.1], [r0, 0.5, r0 * 0.7], [r0 - 0.08, 0.46, r0 * 0.7], RED);
     if (S.tattoo) b.box(0, 0.62, r1 * 0.95, 0.1, 0.1, 0.01, '#274060');
-    // head
-    b.strut([0, 0.78, 0], [0, 0.86, 0], 0.075, 0.08, skin, 6);
+    b.strut([0, 0.78, 0], [0, 0.86, 0], 0.075, 0.08, skin, 6);                                              // neck
+    if (S.spyglass) b.strut([-0.22, 0.5, 0.12], [-0.26, 0.3, 0.16], 0.03, 0.04, BR, 6);
+    if (S.species === 'monkey') rope(b, [[0, 0.36, -0.18], [0, 0.3, -0.36], [0.02, 0.48, -0.5], [0.04, 0.66, -0.44], [0.03, 0.62, -0.36]], 0.03, skin);
+    if (S.species === 'croc') { b.strut([0, 0.4, -0.16], [0, 0.2, -0.5], 0.11, 0.06, skin, 6); b.strut([0, 0.2, -0.5], [0, 0.1, -0.78], 0.06, 0, skin, 5); b.box(0, 0.62, 0.24 * k, 0.1, 0.035, 0.01, RED); b.box(0, 0.62, 0.24 * k, 0.035, 0.1, 0.012, RED); }
+  })));
+  R.head = grp(R.torso, 0, 0.52, 0, part(b => b.at(0, -0.86, 0, 0, 0, 0, () => {
     const hy = 0.98;
     if (S.species === 'croc') {
       b.ball(0, hy, 0, 0.18, 0.17, 0.19, skin, 8, 5); b.box(0, hy - 0.04, 0.3, 0.2, 0.09, 0.36, skin); b.box(0, hy - 0.1, 0.28, 0.17, 0.05, 0.32, shade(skin, 1.2));
@@ -139,53 +151,54 @@ function human(S, team) {
       case 'fez': b.strut([0, ty + 0.0, 0], [0, ty + 0.17, 0], 0.11, 0.085, hc, 8); rope(b, [[0, ty + 0.17, 0], [0.1, ty + 0.14, 0.02], [0.13, ty + 0.03, 0.03]], 0.01, BR); break;
       default: if (S.bald) b.ball(0.05, hy + 0.13, 0.09, 0.05, 0.02, 0.04, mix(skin, '#ffffff', 0.5), 5, 3);
     }
-    if (S.spyglass) b.strut([-0.22, 0.5, 0.12], [-0.26, 0.3, 0.16], 0.03, 0.04, BR, 6);
-    if (S.species === 'monkey') rope(b, [[0, 0.36, -0.18], [0, 0.3, -0.36], [0.02, 0.48, -0.5], [0.04, 0.66, -0.44], [0.03, 0.62, -0.36]], 0.03, skin);
-    if (S.species === 'croc') { b.strut([0, 0.4, -0.16], [0, 0.2, -0.5], 0.11, 0.06, skin, 6); b.strut([0, 0.2, -0.5], [0, 0.1, -0.78], 0.06, 0, skin, 5); b.box(0, 0.62, 0.24 * k, 0.1, 0.035, 0.01, RED); b.box(0, 0.62, 0.24 * k, 0.035, 0.1, 0.012, RED); }
-  }));
-  // arms (weapon baked in)
-  const arm = (side, held) => part(b => {
-    b.ball(0, 0, 0, 0.09 * k, 0.085, 0.09 * k, sleeve, 6, 4);
-    b.strut([0, 0, 0], [0, -0.2, 0], 0.078 * k, 0.066 * k, sleeve, 6);
-    if (!S.sleeveless) b.disc(0, -0.2, 0, 0.074 * k, 0.04, coat ? shade(coat, 1.25) : shade(shirt, 0.88), 6);
-    b.strut([0, -0.2, 0], [0, -0.32, 0.01], 0.058 * k, 0.05 * k, skin, 6);
-    if (held !== 'hook' && held !== 'claw') { b.ball(0, -0.37, 0.02, 0.062 * k, 0.062 * k, 0.062 * k, skin, 6, 4); b.ball(side * -0.05, -0.36, 0.05, 0.022, 0.03, 0.025, skin, 4, 3); }
-    if (S.tattoo && side > 0) b.disc(0, -0.1, 0, 0.08 * k, 0.03, '#274060', 6);
-    weapon(b, held);
-  });
-  for (const s of [-1, 1]) { const m = arm(s, s > 0 ? S.R : S.L); m.position.set(s * 0.285 * k, 0.72, 0); if (s < 0) m.rotation.x = S.L ? -0.35 : 0.05; G.add(m); P[s > 0 ? 'armR' : 'armL'] = m; }
-  P.armR.rotation.x = -0.5;
-  G.userData.parts = P; G.scale.setScalar(S.scale || 1);
+  })));
+  for (const s of [-1, 1]) {
+    const held = s > 0 ? S.R : S.L;
+    const upper = part(b => { b.ball(0, 0, 0, 0.09 * k, 0.085, 0.09 * k, sleeve, 6, 4); b.strut([0, 0, 0], [0, -0.2, 0], 0.078 * k, 0.066 * k, sleeve, 6); if (S.tattoo && s > 0) b.disc(0, -0.1, 0, 0.08 * k, 0.03, '#274060', 6); if (held === 'cannon') weapon(b, 'cannon'); });
+    const fore = part(b => b.at(0, 0.2, 0, 0, 0, 0, () => {
+      if (!S.sleeveless) b.disc(0, -0.2, 0, 0.074 * k, 0.04, coat ? shade(coat, 1.25) : shade(shirt, 0.88), 6);
+      b.strut([0, -0.2, 0], [0, -0.32, 0.01], 0.058 * k, 0.05 * k, skin, 6);
+      if (held !== 'hook' && held !== 'claw') { b.ball(0, -0.37, 0.02, 0.062 * k, 0.062 * k, 0.062 * k, skin, 6, 4); b.ball(s * -0.05, -0.36, 0.05, 0.022, 0.03, 0.025, skin, 4, 3); }
+      if (held !== 'cannon') weapon(b, held); }));
+    const arm = grp(R.torso, s * 0.285 * k, 0.38, 0, upper); R[s > 0 ? 'armR' : 'armL'] = arm; R[s > 0 ? 'foreR' : 'foreL'] = grp(arm, 0, -0.2, 0, fore);
+  }
+  G.userData.rig = R; G.userData.held = { R: S.R || 'none', L: S.L || 'none' }; G.scale.setScalar(S.scale || 1);
   return G;
 }
 
 function crab(team) {
-  const G = new T.Group(), P = {}, c = '#ef476f', d = '#c9304f';
-  G.add(part(b => {
+  const G = new T.Group(), R = { type: 'crab' }, c = '#ef476f', d = '#c9304f';
+  R.root = grp(G, 0, 0, 0);
+  R.body = grp(R.root, 0, 0, 0, part(b => {
     b.ball(0, 0.36, 0, 0.56, 0.26, 0.42, c, 10, 5); b.ball(0, 0.3, 0, 0.5, 0.18, 0.38, '#f7b9c4', 10, 3);
     for (const [x, z, r] of [[-0.2, -0.1, 0.07], [0.15, -0.16, 0.09], [0.26, 0.08, 0.06], [-0.05, 0.12, 0.05], [-0.32, 0.1, 0.05]]) b.ball(x, 0.6 - Math.abs(x) * 0.12, z, r, 0.03, r, d, 6, 3);
     b.disc(0, 0.6, -0.02, 0.14, 0.03, team, 8); b.strut([0, 0.6, -0.02], [0, 0.95, -0.02], 0.015, 0.015, WD, 4); b.quad([0, 0.95, -0.02], [0, 0.78, -0.02], [-0.26, 0.8, -0.02], [-0.26, 0.93, -0.02], team);
-    for (const s of [-1, 1]) { b.strut([s * 0.16, 0.52, 0.3], [s * 0.2, 0.82, 0.36], 0.03, 0.03, c, 5); b.ball(s * 0.2, 0.86, 0.36, 0.07, 0.07, 0.07, '#ffffff', 6, 4); b.ball(s * 0.2, 0.87, 0.42, 0.035, 0.04, 0.02, BLK, 5, 3);
-      for (let i = 0; i < 3; i++) { const z = -0.22 + i * 0.2, a = [s * 0.42, 0.3, z], m = [s * 0.74, 0.42, z + (i - 1) * 0.06], e = [s * 0.86, 0.0, z + (i - 1) * 0.1]; b.strut(a, m, 0.06, 0.045, c, 5); b.strut(m, e, 0.045, 0.01, d, 5); } }
+    for (const s of [-1, 1]) { b.strut([s * 0.16, 0.52, 0.3], [s * 0.2, 0.82, 0.36], 0.03, 0.03, c, 5); b.ball(s * 0.2, 0.86, 0.36, 0.07, 0.07, 0.07, '#ffffff', 6, 4); b.ball(s * 0.2, 0.87, 0.42, 0.035, 0.04, 0.02, BLK, 5, 3); }
     b.box(0, 0.26, 0.4, 0.2, 0.03, 0.03, d);
   }));
+  R.legs = [];
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
+    const z = -0.22 + i * 0.2;
+    R.legs.push(grp(R.body, s * 0.42, 0.3, z, part(b => { const m = [s * 0.32, 0.12, (i - 1) * 0.06], e = [s * 0.44, -0.3, (i - 1) * 0.1]; b.strut([0, 0, 0], m, 0.06, 0.045, c, 5); b.strut(m, e, 0.045, 0.01, d, 5); })));
+  }
   const claw = (s) => part(b => { b.strut([0, 0, 0], [s * 0.22, 0.12, 0.26], 0.07, 0.06, c, 6); b.ball(s * 0.26, 0.16, 0.42, 0.17, 0.13, 0.22, c, 7, 4); b.strut([s * 0.22, 0.24, 0.5], [s * 0.2, 0.3, 0.82], 0.08, 0, d, 5); b.strut([s * 0.3, 0.1, 0.5], [s * 0.26, 0.1, 0.8], 0.07, 0, d, 5); });
-  for (const s of [-1, 1]) { const m = claw(s); m.position.set(s * 0.42, 0.36, 0.2); G.add(m); P[s > 0 ? 'armR' : 'armL'] = m; }
-  G.userData.parts = P; G.userData.clawRest = 0.3; G.scale.setScalar(1.25);
+  R.clawL = grp(R.body, -0.42, 0.36, 0.2, claw(-1)); R.clawR = grp(R.body, 0.42, 0.36, 0.2, claw(1));
+  G.userData.rig = R; G.userData.held = { R: 'claw', L: 'claw' }; G.scale.setScalar(1.25);
   return G;
 }
 
 function parrot(team) {
-  const G = new T.Group(), P = {}, g = '#38b000', y = '#ffd60a';
-  G.add(part(b => { b.at(0, 0.95, 0, -0.5, 0, 0, () => {
+  const G = new T.Group(), R = { type: 'parrot' }, g = '#38b000', y = '#ffd60a';
+  R.root = grp(G, 0, 0, 0);
+  R.body = grp(R.root, 0, 0.95, 0, part(b => { b.at(0, 0, 0, -0.5, 0, 0, () => {
     b.ball(0, 0, 0, 0.15, 0.22, 0.16, g, 8, 5); b.ball(0, -0.02, 0.1, 0.1, 0.16, 0.07, y, 6, 4); b.ball(0, 0.26, 0.05, 0.13, 0.13, 0.13, g, 8, 5);
     b.strut([0, 0.28, 0.15], [0, 0.2, 0.3], 0.065, 0.012, '#fb8500', 5); b.strut([0, 0.22, 0.14], [0, 0.17, 0.22], 0.04, 0, '#3a2a1c', 4);
     for (const s of [-1, 1]) { b.ball(s * 0.09, 0.3, 0.12, 0.04, 0.04, 0.03, '#ffffff', 5, 3); b.ball(s * 0.095, 0.3, 0.14, 0.018, 0.018, 0.012, BLK, 4, 3); b.strut([s * 0.05, -0.2, 0.04], [s * 0.06, -0.3, 0.1], 0.02, 0.012, '#fb8500', 4); }
     for (let i = -1; i <= 1; i++) b.quad([i * 0.05 - 0.04, -0.16, -0.08], [i * 0.05 + 0.04, -0.16, -0.08], [i * 0.1 + 0.05, -0.56, -0.2], [i * 0.1 - 0.05, -0.56, -0.2], i ? '#1d7ad6' : RED);
     b.disc(0, 0.16, 0.04, 0.115, 0.04, team, 8); b.ball(0, 0.38, 0.02, 0.135, 0.05, 0.135, BLK, 8, 3); b.box(0, 0.37, 0.17, 0.08, 0.05, 0.01, WHITE); }); }));
-  const wing = (s) => part(b => { for (let i = 0; i < 4; i++) b.quad([0, 0, -0.06 + i * 0.02], [s * (0.2 + i * 0.1), 0.04, -0.14], [s * (0.26 + i * 0.1), -0.02, -0.34 - i * 0.03], [s * 0.04, -0.06, -0.2], i % 2 ? '#1d7ad6' : g); b.ball(s * 0.05, 0, -0.04, 0.07, 0.05, 0.09, g, 6, 3); });
-  for (const s of [-1, 1]) { const m = wing(s); m.position.set(s * 0.13, 1.02, 0); G.add(m); P[s > 0 ? 'armR' : 'armL'] = m; }
-  G.userData.parts = P; G.userData.flies = true;
+  const wing = (s) => part(b => { for (let i = 0; i < 4; i++) b.quad([0, 0, 0.06 - i * 0.02], [s * (0.2 + i * 0.1), 0.04, -0.02], [s * (0.26 + i * 0.1), -0.02, -0.22 - i * 0.03], [s * 0.04, -0.06, -0.1], i % 2 ? '#1d7ad6' : g); b.ball(s * 0.05, 0, 0.02, 0.07, 0.05, 0.09, g, 6, 3); });
+  R.wingL = grp(R.body, -0.13, 0.07, -0.04, wing(-1)); R.wingR = grp(R.body, 0.13, 0.07, -0.04, wing(1));
+  G.userData.rig = R; G.userData.held = { R: 'beak', L: 'none' };
   return G;
 }
 

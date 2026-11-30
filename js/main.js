@@ -9,6 +9,7 @@ import { Scout } from './scout.js';
 import { shipSpec, MAX_TIER, sizeOf } from './ships.js';
 import { sfx } from './sfx.js';
 import { thumbImg } from './thumbs.js';
+import { tickWind } from './build.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const canvas = $('#c'), home = $('#home'), hud = $('#battle-hud'), scoutEl = $('#scout'), sheet = $('#sheet'), washEl = $('#wash');
@@ -25,7 +26,7 @@ addEventListener('resize', resize); resize();
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  world.tick(now / 1000);
+  world.tick(now / 1000); tickWind(now / 1000);
   stage?.update(dt);
   renderer.render(world.scene, camera);
   requestAnimationFrame(frame);

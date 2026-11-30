@@ -57,7 +57,21 @@ export function makeWorld() {
     G.position.set((Math.random() - 0.5) * 420, 55 + Math.random() * 30, (Math.random() - 0.5) * 420);
     scene.add(G); clouds.push(G);
   }
+  // gulls wheeling overhead
+  const gulls = [];
+  for (let i = 0; i < 6; i++) {
+    const G = new T.Group(), w = mat('#ffffff'), tip = mat('#3b4250');
+    m('sph', w, 0.22, 0.16, 0.5, 0, 0, 0, G); m('cone', mat('#ffb703'), 0.05, 0.16, 0.05, 0, 0, 0.56, G).rotation.x = Math.PI / 2;
+    const wings = [-1, 1].map(sd => { const W = new T.Group(); m('box', w, 0.7, 0.03, 0.26, sd * 0.38, 0, 0, W); m('box', tip, 0.4, 0.025, 0.2, sd * 0.9, 0, -0.04, W); G.add(W); return W; });
+    scene.add(G); gulls.push({ G, wings, r: 16 + Math.random() * 30, h: 13 + Math.random() * 10, sp: (0.12 + Math.random() * 0.12) * (i % 2 ? 1 : -1), ph: Math.random() * 6.3, cx: (Math.random() - 0.5) * 20, cz: (Math.random() - 0.5) * 20 });
+  }
   function tick(t) {
+    for (const g of gulls) {
+      const a = g.ph + t * g.sp, glide = Math.sin(t * 0.5 + g.ph) > 0.2 ? 0.25 : 1, fl = Math.sin(t * 7 + g.ph) * 0.55 * glide;
+      g.G.position.set(g.cx + Math.cos(a) * g.r, g.h + Math.sin(t * 0.4 + g.ph) * 1.5, g.cz + Math.sin(a) * g.r);
+      g.G.rotation.set(0, -a + (g.sp > 0 ? 0 : Math.PI), Math.sign(g.sp) * -0.35);
+      g.wings[0].rotation.z = -fl - 0.1; g.wings[1].rotation.z = fl + 0.1;
+    }
     const p = seaGeo.attributes.position.array;
     for (let i = 0; i < p.length; i += 3) {
       const x = base[i], z = base[i + 2];
