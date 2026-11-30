@@ -30,10 +30,10 @@ export class Orbit {
     this.apply();
   }
   zoom(f) { this.r = Math.min(this.maxR, Math.max(this.minR, this.r * f)); }
-  apply() {
+  pose() {
     const s = Math.sin(this.pol), t = this.target;
-    this.camera.position.set(t.x + this.r * s * Math.sin(this.az), t.y + this.r * Math.cos(this.pol), t.z + this.r * s * Math.cos(this.az));
-    this.camera.lookAt(t.x, t.y, t.z);
+    return [t.x + this.r * s * Math.sin(this.az), t.y + this.r * Math.cos(this.pol), t.z + this.r * s * Math.cos(this.az), t.x, t.y, t.z];
   }
+  apply() { const p = this.pose(); this.camera.position.set(p[0], p[1], p[2]); this.camera.lookAt(p[3], p[4], p[5]); }
   dispose() { for (const k in this.h) this.el.removeEventListener(k, this.h[k]); }
 }

@@ -1,53 +1,50 @@
 // Real-time 3D battle.
-// The fight is staged around a pre-drawn outcome (see outcome.js). A hidden "director"
-// scales damage on both sides, tops up with ship cannon fire and, when the planned end
-// arrives, closes the fight out, so the final booty always equals the drawn payout.
+// Flow: approach (pick port / starboard) -> first boarding -> fight (overwatch / focused cameras) -> damage assessment.
+// The player drags troops and items from a deck onto their own ship or captured deck sections; each troop's
+// archetype decides how it boards and what it goes for.
+//
+// The fight is staged around a pre-drawn outcome (see outcome.js). A hidden "director" scales damage on both
+// sides, tops up with ship cannon fire and, when the planned end arrives, closes the fight out, so the final
+// booty always equals the drawn payout.
 import { T, makeShip, makePirate, makeAsset, makeRubble, layoutAssets, BRIDGE_POS, MAST_POS, DECK_Y, mat } from './models.js';
-import { PIRATE, PIRATES, ASSET, BRIDGE, MAINMAST, goldValue, defenderSlots } from './data.js';
+import { PIRATE, PIRATES, ASSET, BRIDGE, MAINMAST, ITEMS, goldValue, defenderSlots } from './data.js';
 import { curveAt } from './outcome.js';
 import { Orbit } from './orbit.js';
 import { sfx } from './sfx.js';
 
-const ZA = 8.4;                       // attacker ship offset
+const ZA = 8.4;                       // attacker ship offset once alongside
 const RECT = { x0: -5.1, x1: 5.7, z0: -2.45, z1: 2.45 };
+const ZONES = [{ name: 'Stern deck', x0: -5.1, x1: -1.5 }, { name: 'Midship', x0: -1.5, x1: 2.1 }, { name: 'Bow deck', x0: 2.1, x1: 5.7 }];
 const PLANK_X = [-2.8, 2.0, 4.8];
-const METHODS = [
-  { id: 'plank', icon: '🪵', name: 'Plank', tip: 'Slow, safe' },
-  { id: 'grapple', icon: '🪝', name: 'Grapple', tip: 'Might fall in' },
-  { id: 'swing', icon: '🪢', name: 'Swing', tip: 'Fast, risky' },
-  { id: 'cannon', icon: '💥', name: 'Cannon', tip: 'Instant, hurts' },
-];
 const TEAM = { you: '#ffd60a', ally: '#7bf1a8', foe: '#7b2ff7' };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const R = Math.random;
-const v3 = new T.Vector3();
+const v3 = new T.Vector3(), ray = new T.Raycaster(), ndc = new T.Vector2();
+const SPH = new T.SphereGeometry(1, 8, 6), BALL = new T.MeshBasicMaterial({ color: '#1b1b1f' });
 
 export class Battle {
   constructor(world, camera, canvas, hud, cfg) {
     Object.assign(this, { world, camera, canvas, hud, cfg });
     const o = cfg.outcome;
-    this.mode = o.mode; this.f = o.f; this.side = cfg.side; this.spectate = !!cfg.spectate;
-    this.t = 0; this.intro = 3.2; this.speed = cfg.speed || 1; this.k = 1; this.d = 1;
-    this.phase = 'intro'; this.units = []; this.assets = []; this.traps = []; this.shots = []; this.parts = [];
-    this.queue = []; this.queueCd = 0; this.lastDeploy = 0; this.method = 'plank'; this.focus = null; this.focusLeft = 3;
-    this.broadsideCd = 0; this.autoCd = 4; this.pendingBall = false; this.surge = false; this.coinCd = 0;
+    this.mode = o.mode; this.f = o.f; this.side = 1; this.spectate = !!cfg.spectate;
+    this.t = 0; this.speed = cfg.speed || 1; this.k = 1; this.d = 1; this.apT = 0;
+    this.phase = 'approach'; this.units = []; this.assets = []; this.traps = []; this.shots = []; this.parts = [];
+    this.lastPlace = 0; this.sel = null; this.drag = null; this.follow = null; this.fAng = 0;
+    this.autoCd = 4; this.pendingBall = false; this.surge = false; this.coinCd = 0; this.capT = [0, 0, 0]; this.captured = [false, false, false];
+    this.portrait = innerWidth < innerHeight;
     this.root = new T.Group(); world.scene.add(this.root);
     this.build();
     this.buildHud();
-    const portrait = innerWidth < innerHeight;
-    this.orbit = new Orbit(camera, canvas, {
-      target: { x: 0.5, y: 2.6, z: this.side * 2.2 }, az: (this.side > 0 ? 0 : Math.PI) + (portrait ? 1.0 : 0.3),
-      pol: 1.02, r: portrait ? 38 : 26, minR: 12, maxR: 55, onTap: (x, y) => this.tap(x, y),
-    });
+    this.orbit = new Orbit(camera, canvas, { target: { x: 0.5, y: 2.6, z: 2.2 }, az: 0.3, pol: 1.02, r: this.portrait ? 38 : 26, minR: 9, maxR: 55, onTap: (x, y) => this.tap(x, y) });
+    this.cp = new T.Vector3(-70, 40, 0); this.cl = new T.Vector3(-10, 0, 0);
+    this.applyCam(1, 1);
   }
 
   // ---------- setup ----------
   build() {
-    const { cfg, side, root } = this;
+    const { cfg, root } = this;
     this.dShip = makeShip(cfg.defender.palette, cfg.defender.level); root.add(this.dShip);
-    this.aShip = makeShip(cfg.attacker.palette, cfg.attacker.level); this.aShip.position.set(-46, 0, side * ZA); root.add(this.aShip);
-    this.shipOff = -46;
-    // assets
+    this.aShip = makeShip(cfg.attacker.palette, cfg.attacker.level); this.aShip.position.set(-30, 0, 0); root.add(this.aShip);
     const ids = cfg.defender.assets.filter(id => ASSET[id].kind !== 'trap');
     const add = (def, pos, weight, r = 0.7) => {
       const mesh = makeAsset(def.model, cfg.defender.palette); mesh.position.set(pos.x, pos.y, pos.z);
@@ -66,29 +63,41 @@ export class Battle {
       const t = { def: ASSET[id], x: RECT.x0 + 1 + R() * 9, z: (R() - 0.5) * 3.6, armed: true, mesh };
       mesh.position.set(t.x, DECK_Y + 0.06, t.z); this.traps.push(t);
     }
-    // crews
-    const youAttack = !this.spectate;
-    cfg.attacker.crew.forEach((c, i) => this.addUnit('A', c, { x: -4.6 + (i % 8) * 1.3, z: side * (ZA + (Math.floor(i / 8) - 1) * 1.15) }, 'reserve', youAttack ? TEAM.you : TEAM.foe));
+    // the deck: troops grouped by type, plus items
+    const youAttack = !this.spectate, by = new Map();
+    for (const c of cfg.attacker.crew) { const h = by.get(c.type) || { key: c.type, type: c.type, tier: c.tier || 0, n: 0 }; h.n++; by.set(c.type, h); }
+    this.hand = [...by.values(), ...ITEMS.map(i => ({ ...i, item: true }))];
+    this.atkColor = youAttack ? TEAM.you : TEAM.foe;
+    this.totalA = cfg.attacker.crew.length;
+    // defenders
     const nDef = cfg.defender.crewCount || defenderSlots(cfg.defender.level);
-    const pool = cfg.defender.crew?.length ? cfg.defender.crew : PIRATES.filter(p => p.unlock <= Math.max(2, cfg.defender.level) && !p.max).map(p => ({ type: p.id, tier: 0 }));
-    this.defPool = pool; this.defReserve = nDef; this.defColor = youAttack ? TEAM.foe : TEAM.you; this.defSpawnCd = 6;
+    this.defPool = cfg.defender.crew?.length ? cfg.defender.crew : PIRATES.filter(p => p.unlock <= Math.max(2, cfg.defender.level) && !p.max).map(p => ({ type: p.id, tier: 0 }));
+    this.defReserve = nDef; this.defColor = youAttack ? TEAM.foe : TEAM.you; this.defSpawnCd = 6;
     for (let i = 0; i < nDef; i++) this.spawnDefender(true);
-    this.totalA = this.units.filter(u => u.team === 'A').length;
-    this.minKeep = o_minKeep(cfg.outcome);
-    // planks
-    this.planks = PLANK_X.map(x => { const p = new T.Mesh(new T.BoxGeometry(0.75, 0.08, 3.7), mat('#e3b577')); p.position.set(x, DECK_Y + 0.1, side * 4.15); p.visible = false; root.add(p); return { x, mesh: p, t: -1 }; });
-    // focus ring
-    this.ring = new T.Mesh(new T.TorusGeometry(0.9, 0.08, 6, 20), new T.MeshBasicMaterial({ color: '#ff3b6b' })); this.ring.rotation.x = Math.PI / 2; this.ring.visible = false; root.add(this.ring);
-    // ally plan (bot captain joining the raid)
-    if (cfg.ally) { this.allyAt = 10 + R() * 14; }
+    this.minKeep = cfg.outcome.endKind === 'stifle' ? 1 : 2;
+    if (cfg.ally) this.allyAt = 10 + R() * 14;
     this.botNext = 1.5;
+  }
+  /** Port (-1) or starboard (+1): everything that depends on the side is created here. */
+  chooseSide(s) {
+    if (this.phase !== 'approach') return;
+    this.side = s; this.phase = 'intro'; this.intro = 3.6;
+    this.el.appr.style.display = 'none'; sfx.click();
+    this.planks = PLANK_X.map(x => { const p = new T.Mesh(new T.BoxGeometry(0.75, 0.08, 3.7), mat('#e3b577')); p.position.set(x, DECK_Y + 0.1, s * 4.15); p.visible = false; this.root.add(p); return { x, mesh: p, t: -1 }; });
+    const zm = () => new T.MeshBasicMaterial({ color: '#4dff88', transparent: true, opacity: 0.3, depthWrite: false });
+    const own = new T.Mesh(new T.BoxGeometry(11, 0.04, 5.2), zm()); own.position.set(0.3, DECK_Y + 0.12, s * ZA);
+    this.zoneMesh = ZONES.map(z => { const m = new T.Mesh(new T.BoxGeometry(z.x1 - z.x0 - 0.1, 0.04, 4.9), zm()); m.position.set((z.x0 + z.x1) / 2, DECK_Y + 0.12, 0); return m; });
+    this.ownMesh = own; this.aimMesh = new T.Mesh(new T.BoxGeometry(15, 0.04, 5.2), new T.MeshBasicMaterial({ color: '#ff5a5f', transparent: true, opacity: 0.25, depthWrite: false })); this.aimMesh.position.set(-1.8, DECK_Y + 0.14, 0);
+    for (const m of [own, this.aimMesh, ...this.zoneMesh]) { m.visible = false; this.root.add(m); }
+    Object.assign(this.orbit, { az: (s > 0 ? 0 : Math.PI) + (this.portrait ? 1.0 : 0.3) }); this.orbit.target.z = s * 2.2;
+    this.toast(this.spectate ? '🚨 Sails on the horizon!' : (s > 0 ? 'Coming alongside to starboard…' : 'Coming alongside to port…'));
   }
 
   addUnit(team, c, pos, state, color, ally = false) {
     const def = PIRATE[c.type], mult = 1 + 0.25 * (c.tier || 0);
     const mesh = makePirate(def.look, color); this.root.add(mesh);
-    const u = { team, def, type: c.type, hp: def.hp * mult, maxHp: def.hp * mult, dmg: def.dmg * mult, x: pos.x, z: pos.z, y: DECK_Y + 0.06, mesh, state, cd: R(), think: 0, ally,
-      follows: R() < 0.75, face: team === 'A' ? Math.PI * (this.side > 0 ? 1 : 0) : 0, walkT: R() * 6, swing: 0, moving: false };
+    const u = { team, def, type: c.type, tier: c.tier || 0, hp: def.hp * mult, maxHp: def.hp * mult, dmg: def.dmg * mult, x: pos.x, z: pos.z, y: DECK_Y + 0.06, mesh, state, cd: R(), think: 0, ally,
+      face: 0, walkT: R() * 6, swing: 0, moving: false };
     this.units.push(u); return u;
   }
   spawnDefender(initial) {
@@ -114,31 +123,127 @@ export class Battle {
         <div class="b-obj"><div class="b-obj-label" id="b-objl"></div><div class="b-bar"><i id="b-objbar"></i>${this.mode === 'pillage' ? '<em class="b-even"></em>' : ''}</div><div class="b-obj-val" id="b-objv"></div></div>
       </div>
       <div class="b-toast" id="b-toast"></div>
-      <div class="b-tags" id="b-tags"></div>
-      <div class="b-bottom">
-        ${this.spectate ? `<div class="b-watch">👀 Replay: <b>${foe.name}</b> raids your ship</div>` : `
-        <div class="b-methods" id="b-methods">${METHODS.map(m => `<button data-m="${m.id}" class="${m.id === 'plank' ? 'on' : ''}"><span>${m.icon}</span>${m.name}<small>${m.tip}</small></button>`).join('')}</div>
-        <div class="b-crew" id="b-crew"></div>`}
+      <div class="b-tags" id="b-tags"><div class="tag name" id="b-ftag"></div><div class="tag name foe" id="b-ttag"></div></div>
+      <div class="b-approach" id="b-appr" ${this.spectate ? 'style="display:none"' : ''}>
+        <p>Choose your approach</p>
+        <div><button class="arrow left" data-s="-1">Port</button><button class="arrow right" data-s="1">Starboard</button></div>
+      </div>
+      <div class="b-ghost" id="b-ghost"></div>
+      <div class="b-bottom" id="b-bottom" style="display:none">
         <div class="b-actions">
-          ${this.spectate ? '<button class="btn small" id="b-skip">Skip ⏭</button>' : '<button class="btn small red" id="b-broad">💣 Broadside</button><span class="b-focus" id="b-focus">🎯 Tap a target (3)</span>'}
+          <button class="btn small ghost" id="b-over" style="display:none">👁 Overwatch</button>
+          ${this.spectate ? `<span class="b-watch">👀 Replay: <b>${foe.name}</b> raids your ship</span><button class="btn small" id="b-skip">Skip ⏭</button>` : '<span class="b-hint" id="b-hint">Drag troops onto your ship</span>'}
           <button class="btn small ghost" id="b-ff">⏩ ×1</button>
         </div>
+        ${this.spectate ? '' : '<div class="b-deck" id="b-deck"></div>'}
       </div>`;
     const $ = (id) => this.hud.querySelector('#' + id);
-    this.el = { me: $('b-me'), foe: $('b-foe'), timer: $('b-timer'), objl: $('b-objl'), objbar: $('b-objbar'), objv: $('b-objv'), toast: $('b-toast'), tags: $('b-tags'), crew: $('b-crew'), focus: $('b-focus'), broad: $('b-broad'), ff: $('b-ff') };
+    this.el = { me: $('b-me'), foe: $('b-foe'), timer: $('b-timer'), objl: $('b-objl'), objbar: $('b-objbar'), objv: $('b-objv'), toast: $('b-toast'), tags: $('b-tags'), deck: $('b-deck'), hint: $('b-hint'), ff: $('b-ff'),
+      appr: $('b-appr'), ghost: $('b-ghost'), bottom: $('b-bottom'), over: $('b-over'), ftag: $('b-ftag'), ttag: $('b-ttag') };
     $('b-ff').onclick = () => { this.speed = this.speed >= 3 ? 1 : this.speed + 1; this.el.ff.textContent = '⏩ ×' + this.speed; sfx.click(); };
-    if (this.spectate) $('b-skip').onclick = () => this.finish(0);
-    else {
-      $('b-methods').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; this.method = b.dataset.m; [...$('b-methods').children].forEach(c => c.classList.toggle('on', c === b)); sfx.click(); };
-      this.el.crew.onclick = (e) => { const b = e.target.closest('button'); if (!b || this.phase !== 'fight') return; sfx.click(); this.deployType(b.dataset.t, b.dataset.t === '*' ? 99 : 1); };
-      this.el.broad.onclick = () => this.broadside();
-    }
+    this.el.over.onclick = () => { this.follow = null; sfx.click(); };
+    this.el.appr.onclick = (e) => { const b = e.target.closest('button'); if (b) this.chooseSide(+b.dataset.s); };
+    if (this.spectate) $('b-skip').onclick = () => { this.skipped = true; this.finish(0); };
+    else this.bindDeck();
     for (const a of this.assets) {
       const tag = document.createElement('div'); tag.className = 'tag';
-      tag.innerHTML = `<div class="tbar"><i></i></div>${this.mode === 'pillage' ? `<span>🪙${Math.max(1, Math.round(a.value * 2 * cfg.wager))}</span>` : a.isBridge ? '<span>🏴‍☠️ Bridge</span>' : ''}`;
-      this.el.tags.appendChild(tag); a.tag = tag; a.tbar = tag.querySelector('i');
+      tag.innerHTML = '<div class="tbar"><i></i></div><span></span>';
+      this.el.tags.appendChild(tag); a.tag = tag; a.tbar = tag.querySelector('i'); a.tlabel = tag.querySelector('span');
+      const tier = /(\d)$/.exec(a.def.id)?.[1] || 1;
+      a.labels = { name: `${a.name} · Tier ${tier}`, plain: this.mode === 'pillage' ? `🪙${Math.max(1, Math.round(a.value * 2 * cfg.wager))}` : a.isBridge ? '🏴‍☠️ Bridge' : '' };
     }
-    this.crewKey = '';
+    this.deckKey = ''; this.labelMode = '';
+  }
+
+  // ---------- deck: drag or tap to place ----------
+  bindDeck() {
+    const deck = this.el.deck;
+    deck.addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('button[data-k]'); if (!b || this.phase !== 'fight') return;
+      const card = this.hand.find(c => c.key === b.dataset.k); if (!card || card.n <= 0) return;
+      this.drag = { card, x0: e.clientX, y0: e.clientY, moved: false, wasSel: this.sel === card };
+      this.sel = card; this.deckKey = ''; sfx.click();
+      try { deck.setPointerCapture(e.pointerId); } catch {}
+    });
+    deck.addEventListener('pointermove', (e) => {
+      const d = this.drag; if (!d) return;
+      if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 12) { d.moved = true; this.el.ghost.textContent = d.card.item ? d.card.icon : PIRATE[d.card.type].name[0]; this.el.ghost.style.background = d.card.item ? '#fff' : PIRATE[d.card.type].look.body; this.el.ghost.classList.add('show'); }
+      if (d.moved) {
+        const p = this.worldAt(e.clientX, e.clientY), ok = p && this.canPlace(d.card, p.x, p.z);
+        this.el.ghost.style.transform = `translate(${e.clientX}px,${e.clientY}px) translate(-50%,-120%)`;
+        this.el.ghost.classList.toggle('bad', !ok);
+      }
+    });
+    const up = (e) => {
+      const d = this.drag; if (!d) return; this.drag = null; this.el.ghost.classList.remove('show');
+      if (d.moved) { if (e.type === 'pointerup' && !deck.contains(document.elementFromPoint(e.clientX, e.clientY))) this.tryPlace(d.card, e.clientX, e.clientY); }
+      else if (d.wasSel) { this.sel = null; }
+      this.deckKey = '';
+    };
+    deck.addEventListener('pointerup', up); deck.addEventListener('pointercancel', up);
+  }
+  worldAt(cx, cy) {
+    ndc.set(cx / innerWidth * 2 - 1, -(cy / innerHeight) * 2 + 1); ray.setFromCamera(ndc, this.camera);
+    const o = ray.ray.origin, d = ray.ray.direction; if (Math.abs(d.y) < 1e-4) return null;
+    const t = (DECK_Y + 0.1 - o.y) / d.y; if (t <= 0) return null;
+    return { x: o.x + d.x * t, z: o.z + d.z * t };
+  }
+  zoneAt(x, z) {
+    if (x >= -5.4 && x <= 6 && Math.abs(z - this.side * ZA) <= 2.8) return 'own';
+    if (Math.abs(z) <= 2.8) { if (x >= RECT.x0 && x <= RECT.x1) return ZONES.findIndex(q => x <= q.x1); if (x < RECT.x0 && x > -9.6) return 'bridge'; }
+    return null;
+  }
+  canPlace(card, x, z) {
+    const zn = this.zoneAt(x, z); if (zn == null || card.n <= 0) return false;
+    if (card.key === 'broadside') return zn !== 'own';
+    return zn === 'own' || (typeof zn === 'number' && this.captured[zn]);
+  }
+  tryPlace(card, cx, cy) {
+    if (this.phase !== 'fight') return false;
+    const p = this.worldAt(cx, cy);
+    if (!p || !this.canPlace(card, p.x, p.z)) { if (p && this.zoneAt(p.x, p.z) != null) this.toast(card.key === 'broadside' ? 'Aim broadsides at the enemy ship' : 'Place on your ship, or a deck section you\'ve captured'); return false; }
+    this.place(card, p.x, p.z); return true;
+  }
+  place(card, x, z) {
+    if (card.n <= 0) return;
+    card.n--; this.lastPlace = this.t; this.deckKey = '';
+    if (card.n <= 0 && this.sel === card) this.sel = this.hand.find(c => c.n > 0 && !c.item) || null;
+    if (card.item) return this.useItem(card, x, z);
+    const s = this.side, zn = this.zoneAt(x, z);
+    const u = this.addUnit('A', card, { x, z }, 'reserve', this.atkColor);
+    this.puff(x, DECK_Y + 0.4, z, '#ffffff', 5, 0.7, 0.45, 0.22);
+    if (zn === 'own') { u.x = clamp(x, -5, 5.6); u.z = clamp(z, s * ZA - 2.3, s * ZA + 2.3); this.deploy(u, u.def.board); }
+    else { u.state = 'transit'; u.tr = { x0: 0.5, z0: s * ZA, x1: clamp(x, RECT.x0 + 0.3, RECT.x1 - 0.3), z1: clamp(z, -2.2, 2.2), dur: 0.9, t: 0, arc: 2.6, kind: 'swing', y0: DECK_Y + 4 }; }
+  }
+  useItem(card, x, z) {
+    if (card.key === 'broadside') {
+      for (let i = 0; i < 3; i++) setTimeout(() => {
+        if (this.phase !== 'fight') return;
+        const tx = x + (R() - 0.5) * 1.6, tz = clamp(z + (R() - 0.5) * 1.6, -2.4, 2.4), sx = clamp(tx + R() * 4 - 2, -5, 6), sz = this.side * (ZA - 2.6);
+        this.puff(sx, DECK_Y + 0.2, sz, '#eeeeee', 4, 0.9, 0.6, 0.3); sfx.boom();
+        this.shot(sx, DECK_Y + 0.2, sz, tx, DECK_Y + 0.3, tz, 0.55, 1.4, () => {
+          this.explode(tx, DECK_Y + 0.4, tz, 0.7);
+          for (const a of this.assets) if (a.alive && Math.hypot(a.x - tx, a.z - tz) < 1.5 + a.r) this.assetDamage(a, 55);
+          for (const u of this.units) if (u.team === 'D' && u.state === 'fight' && Math.hypot(u.x - tx, u.z - tz) < 1.6) this.hurt(u, 45);
+        }, 0.17);
+      }, i * 180);
+    } else {
+      this.puff(x, DECK_Y + 0.5, z, '#7bf1a8', 10, 1.4, 0.9, 0.25); sfx.coin();
+      for (const u of this.units) if (u.team === 'A' && u.state !== 'dead' && Math.hypot(u.x - x, u.z - z) < 3) { u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.5); this.puff(u.x, u.y + 1.1, u.z, '#7bf1a8', 2, 0.3, 0.6, 0.12); }
+    }
+  }
+  tap(cx, cy) {
+    if (this.phase !== 'fight' && this.phase !== 'closing' && this.phase !== 'surge') return;
+    if (!this.spectate && this.sel && this.sel.n > 0) { const p = this.worldAt(cx, cy); if (p && this.canPlace(this.sel, p.x, p.z)) { this.place(this.sel, p.x, p.z); return; } }
+    let best = null, bd = 44;
+    for (const u of this.units) {
+      if (u.team !== 'A' || u.state === 'dead') continue;
+      v3.set(u.x, u.y + 0.6, u.z).project(this.camera);
+      const d = Math.hypot((v3.x + 1) / 2 * innerWidth - cx, (1 - v3.y) / 2 * innerHeight - cy);
+      if (d < bd) { bd = d; best = u; }
+    }
+    if (best) { this.follow = best; this.fAng = best.face; sfx.click(); }
+    else if (!this.spectate && this.sel) this.tryPlace(this.sel, cx, cy);
   }
 
   // ---------- director ----------
@@ -148,7 +253,7 @@ export class Battle {
   }
   counted(a) { return this.mode === 'pillage' || a.isBridge; }
   assetDamage(a, raw, direct = false) {
-    if (!a.alive || this.phase === 'over') return;
+    if (!a.alive || this.phase === 'over' || this.phase === 'assess') return;
     const counted = this.counted(a);
     let dmg = direct ? raw : raw * (counted ? this.k : Math.max(this.k, 0.5));
     if (counted) {
@@ -167,32 +272,28 @@ export class Battle {
     const rub = makeRubble(); rub.position.set(a.x, a.y, a.z); if (a.isBridge) rub.scale.setScalar(2.4); this.root.add(rub);
     this.explode(a.x, a.y + 0.6, a.z, a.isBridge ? 2.2 : 1);
     if (a === this.mastA && this.dShip.userData.masts[0]) this.fallingMast = this.dShip.userData.masts[0];
-    if (this.focus === a) { this.focus = null; this.ring.visible = false; }
     if (this.mode === 'pillage' && !this.spectate) this.coinFly(a, 4);
   }
   directorTick(dt) {
     const o = this.cfg.outcome, tFin = o.tEnd - 2.2;
     const lead = Math.min(1, Math.max(0, (this.t - 6) / Math.max(1, tFin - 6)));
-    const target = this.f * curveAt(o.curve, lead), prog = this.progress(), deficit = target - prog;
+    const target = this.f * curveAt(o.curve, lead), deficit = target - this.progress();
     this.k = clamp(0.9 + deficit * 14, 0.04, 6);
-    // crew attrition pacing
     const aliveFrac = this.aliveA() / this.totalA, x = Math.min(1, this.t / o.tEnd);
     const want = o.endKind === 'stifle' ? 1 - 0.8 * Math.pow(x, 1.6) : 1 - 0.45 * x;
     this.d = clamp(1 + (aliveFrac - want) * 8, 0.08, 4);
-    // ship cannons quietly make up any shortfall
     this.autoCd -= dt;
     if (this.autoCd <= 0 && deficit > 0.012 && this.t < tFin) { this.autoCd = 2.2 + R() * 1.6; this.directorBall(deficit * 0.7); }
-    // defender reinforcements keep the deck lively
     this.defSpawnCd -= dt;
     const defAlive = this.units.filter(u => u.team === 'D' && u.state !== 'dead').length;
     if (this.defSpawnCd <= 0 && defAlive < 3 + this.cfg.defender.level * 0.5) { this.defSpawnCd = 5 + R() * 4; this.defReserve = Math.max(this.defReserve, 1); this.spawnDefender(false); }
-    if (this.t >= tFin) { this.phase = 'closing'; }
+    if (this.t >= tFin) this.phase = 'closing';
   }
   /** Fires a ship cannonball that delivers an exact amount of progress. */
   directorBall(gain) {
     const cands = this.assets.filter(a => a.alive && this.counted(a));
     if (!cands.length) return false;
-    const a = (this.focus && this.focus.alive && this.counted(this.focus) && R() < 0.7) ? this.focus : cands[Math.floor(R() * cands.length)];
+    const a = cands[Math.floor(R() * cands.length)];
     const w = this.mode === 'pillage' ? a.value : 1, cap = w * a.hp / a.maxHp, g = Math.min(gain, cap);
     this.pendingBall = true;
     this.shipShot(a, () => { this.pendingBall = false; this.assetDamage(a, g * a.maxHp / w + 1e-6 * a.maxHp, true); });
@@ -211,7 +312,7 @@ export class Battle {
       this.toast(this.spectate ? '🛡️ Your crew turns the tide!' : '⚠️ The defenders rally!');
       this.defReserve += 4; for (let i = 0; i < 4; i++) this.spawnDefender(false);
       let n = 0;
-      for (const u of this.units) if (u.team === 'A' && u.state !== 'dead' && u.state !== 'reserve') u.doom = 0.6 + (n++) * 0.45 + R() * 0.5;
+      for (const u of this.units) if (u.team === 'A' && u.state !== 'dead') u.doom = 0.6 + (n++) * 0.45 + R() * 0.5;
     } else {
       const win = kind === 'win';
       const msg = this.spectate ? (win ? '💥 Your bridge has fallen!' : '🛡️ Your ship held!') :
@@ -220,79 +321,52 @@ export class Battle {
     }
   }
   finish(delay, msg) {
-    if (this.phase === 'over') return;
-    this.phase = 'over'; this.overT = delay;
-    if (msg) this.toast(msg, 9);
+    if (this.phase === 'over' || this.phase === 'assess') return;
+    this.phase = 'over'; this.overT = delay; this.follow = null; this.sel = null;
+    if (msg) this.toast(msg, 4);
   }
+  summary() { const st = this.assets.filter(a => !a.isBridge); return { destroyed: st.filter(a => !a.alive).length, total: st.length, bridge: !this.bridge.alive }; }
 
-  // ---------- player actions ----------
-  reserves(filter) { return this.units.filter(u => u.team === 'A' && u.state === 'reserve' && !this.queue.some(q => q.u === u) && (!filter || filter(u))); }
-  deployType(type, n) {
-    const list = this.reserves(u => type === '*' || u.type === type);
-    for (const u of list.slice(0, n)) this.queue.push({ u, method: this.method });
-    this.lastDeploy = this.t;
-  }
+  // ---------- boarding ----------
   deploy(u, method) {
     const s = this.side, railA = s * (ZA - 2.7), railD = s * 2.2;
     const go = (x, z, then) => { u.state = 'walk'; u.dest = { x, z }; u.onArrive = then; };
     const transit = (x1, z1, dur, arc, kind, extra = {}) => { u.state = 'transit'; u.tr = { x0: u.x, z0: u.z, x1, z1, dur, t: 0, arc, kind, ...extra }; };
-    if (method === 'plank') {
+    if (method === 'grapple') {
+      go(clamp(u.x, -4.4, 5.2), railA, () => transit(u.x, railD, 2.3, -0.7, 'grapple', { fall: R() < 0.12, line: this.rope(u.x, railA, railD) }));
+    } else if (method === 'swing') {
+      go(clamp(u.x, -1.5, 2.5), s * (ZA - 1.6), () => transit(clamp(u.x + (R() - 0.5) * 6, RECT.x0 + 0.5, RECT.x1 - 0.5), s * 1.0, 1.25, 2.4, 'swing', { hurt: R() < 0.2 ? 0.25 : 0 }));
+    } else if (method === 'cannon') {
+      go(u.x < 0.5 ? -2 : 3, s * (ZA - 2.2), () => {
+        this.puff(u.x, DECK_Y + 0.6, u.z, '#dddddd', 8, 1.2, 0.8, 0.4); sfx.boom();
+        transit(clamp(u.x + R() * 5 - 2.5, RECT.x0 + 0.5, RECT.x1 - 0.5), R() * 3 - 1.5, 1.1, 5.5, 'cannon', { hurt: 0.2 });
+      });
+    } else {
       const p = this.planks.reduce((b, q) => Math.abs(q.x - u.x) < Math.abs(b.x - u.x) ? q : b);
       if (p.t < 0) { p.t = 0; p.mesh.visible = true; }
       go(p.x + (R() - 0.5) * 0.3, railA, () => { u.state = 'wait'; u.waitFor = p; u.after = () => transit(u.x, railD, 3.6 / u.def.speed, 0.05, 'plank'); });
-    } else if (method === 'grapple') {
-      go(clamp(u.x, -4.4, 5.2), railA, () => transit(u.x, railD, 2.3, -0.7, 'grapple', { fall: R() < 0.15, line: this.rope(u.x, railA, railD) }));
-    } else if (method === 'swing') {
-      go(0.5 + (R() - 0.5) * 2, s * (ZA - 1.6), () => transit(clamp(u.x + (R() - 0.5) * 6, RECT.x0 + 0.5, RECT.x1 - 0.5), s * 1.0, 1.25, 2.4, 'swing', { hurt: R() < 0.2 ? 0.3 : 0 }));
-    } else {
-      go(R() < 0.5 ? -2 : 3, s * (ZA - 2.2), () => {
-        const tg = this.focus && this.focus.alive ? this.focus : null;
-        this.puff(u.x, DECK_Y + 0.6, u.z, '#dddddd', 8, 1.2, 0.8, 0.4); sfx.boom();
-        transit(clamp((tg ? tg.x : R() * 8 - 4) + R() * 2 - 1, RECT.x0 + 0.5, RECT.x1 - 0.5), clamp((tg ? tg.z : 0) + R() * 2 - 1, -2, 2), 1.1, 5.5, 'cannon', { hurt: 0.25 });
-      });
     }
   }
   rope(x, z0, z1) {
     const g = new T.BufferGeometry().setFromPoints([new T.Vector3(x, DECK_Y + 0.6, z0), new T.Vector3(x, DECK_Y + 0.6, z1)]);
     const l = new T.Line(g, new T.LineBasicMaterial({ color: '#6b4f2a' })); this.root.add(l); return l;
   }
-  broadside() {
-    if (this.broadsideCd > 0 || this.phase !== 'fight') return;
-    this.broadsideCd = 9;
-    const alive = this.assets.filter(a => a.alive);
-    for (let i = 0; i < 3; i++) {
-      const a = (this.focus && this.focus.alive && i === 0) ? this.focus : alive[Math.floor(R() * alive.length)];
-      if (a) setTimeout(() => this.phase === 'fight' && this.shipShot(a, () => this.assetDamage(a, 55)), i * 180);
+  autoPlace(n) {
+    for (let i = 0; i < n; i++) {
+      const cards = this.hand.filter(c => !c.item && c.n > 0); if (!cards.length) return;
+      this.place(cards[Math.floor(R() * cards.length)], -4.5 + R() * 9.5, this.side * (ZA + (R() - 0.5) * 3.6));
     }
-  }
-  tap(cx, cy) {
-    if (this.spectate || this.phase !== 'fight' || this.focusLeft <= 0) return;
-    let best = null, bd = 46;
-    for (const a of this.assets) {
-      if (!a.alive) continue;
-      v3.set(a.x, a.y + 0.6, a.z).project(this.camera);
-      const d = Math.hypot((v3.x + 1) / 2 * innerWidth - cx, (1 - v3.y) / 2 * innerHeight - cy);
-      if (d < bd) { bd = d; best = a; }
-    }
-    if (!best || best === this.focus) return;
-    this.focus = best; this.focusLeft--; sfx.click();
-    this.ring.visible = true; this.ring.scale.setScalar(best.r / 0.7);
-    this.el.focus.textContent = `🎯 ${best.name} (${this.focusLeft} left)`;
-    for (const u of this.units) if (u.team === 'A') u.think = 0;
   }
   botDeploy(dt) {
     // rival / allied captains and your own first mate send pirates over in human-looking bursts
     this.botNext -= dt;
-    const o = this.cfg.outcome, late = this.t > o.tEnd * 0.6;
+    const late = this.t > this.cfg.outcome.tEnd * 0.6;
     if (this.spectate) {
-      if (this.botNext <= 0) { this.botNext = late ? 1 : 2.5 + R() * 4; const m = METHODS[Math.floor(R() * R() * 4)].id; this.reserves().slice(0, 1 + Math.floor(R() * 3)).forEach(u => this.queue.push({ u, method: m })); }
-    } else {
-      const idle = this.t - this.lastDeploy;
-      if (this.botNext <= 0 && (idle > 7 || late) && this.reserves(u => !u.ally).length) {
-        this.botNext = late ? 0.8 : 2;
-        if (!this.mateSaid) { this.mateSaid = true; this.toast('🦜 First mate: "Sending the lads over, Cap\'n!"'); }
-        this.reserves(u => !u.ally).slice(0, 1).forEach(u => this.queue.push({ u, method: 'plank' }));
-      }
+      if (this.botNext <= 0) { this.botNext = late ? 1 : 2.5 + R() * 4; this.autoPlace(1 + Math.floor(R() * 3)); }
+    } else if (this.botNext <= 0 && (this.t - this.lastPlace > 9 || late) && this.hand.some(c => !c.item && c.n > 0)) {
+      this.botNext = late ? 0.8 : 2.2;
+      if (!this.mateSaid) { this.mateSaid = true; this.toast('🦜 First mate: "Sending the lads over, Cap\'n!"'); }
+      this.autoPlace(1); this.lastPlace = this.t - 9;
     }
     if (this.allyAt && this.t > this.allyAt) {
       this.allyAt = 0; const al = this.cfg.ally;
@@ -305,7 +379,7 @@ export class Battle {
   }
 
   // ---------- simulation ----------
-  aliveA() { let n = 0; for (const u of this.units) if (u.team === 'A' && u.state !== 'dead') n++; return n; }
+  aliveA() { let n = 0; for (const u of this.units) if (u.team === 'A' && u.state !== 'dead') n++; for (const c of this.hand) if (!c.item) n += c.n; return n; }
   hurt(u, dmg) {
     if (u.state === 'dead' || u.state === 'reserve') return;
     if (u.team === 'A') {
@@ -318,18 +392,23 @@ export class Battle {
   kill(u) {
     u.state = 'dead'; u.deadT = 0; u.hp = 0;
     if (u.tr?.line) this.root.remove(u.tr.line);
+    if (this.follow === u) this.follow = null;
     this.puff(u.x, u.y + 0.5, u.z, '#ffffff', 4, 0.5, 0.5, 0.2);
   }
+  /** Archetype targeting: each pirate type is drawn to different things. */
   pickTargetA(u) {
-    let best = null, bd = 3.4;
+    const pref = u.def.pref;
+    let best = null, bd = pref === 'crew' ? 8 : 2.2;
     for (const e of this.units) if (e.team === 'D' && e.state === 'fight') { const d = Math.hypot(e.x - u.x, e.z - u.z); if (d < bd) { bd = d; best = e; } }
     if (best) return { unit: best };
-    if (this.focus && this.focus.alive && u.follows) return { asset: this.focus };
     if (u.assetT && u.assetT.alive) return { asset: u.assetT };
     let ba = null, bs = 1e9;
     for (const a of this.assets) {
       if (!a.alive) continue;
-      const sc = Math.hypot(a.x - u.x, a.z - u.z) * (0.6 + R() * 0.8) / (this.mode === 'abandon' && a.isBridge ? 2.5 : 1);
+      let w = 1;
+      if (pref === 'guns' && a.def.dmg) w = 0.3; else if (pref === 'structs' && !a.def.dmg) w = 0.5; else if (pref === 'loot' && a.def.produces) w = 0.25; else if (pref === 'bridge' && a.isBridge) w = 0.15;
+      if (this.mode === 'abandon' && a.isBridge) w *= 0.6;
+      const sc = Math.hypot(a.x - u.x, a.z - u.z) * (0.75 + R() * 0.5) * w;
       if (sc < bs) { bs = sc; ba = a; }
     }
     u.assetT = ba;
@@ -354,7 +433,7 @@ export class Battle {
     }
     switch (u.state) {
       case 'walk': {
-        const dx = u.dest.x - u.x, dz = u.dest.z - u.z, d = Math.hypot(dx, dz), st = u.def.speed * 1.4 * dt;
+        const dx = u.dest.x - u.x, dz = u.dest.z - u.z, d = Math.hypot(dx, dz), st = u.def.speed * 1.5 * dt;
         u.face = Math.atan2(dx, dz); u.moving = true;
         if (d <= st) { u.x = u.dest.x; u.z = u.dest.z; u.onArrive(); } else { u.x += dx / d * st; u.z += dz / d * st; }
         break;
@@ -378,7 +457,7 @@ export class Battle {
       }
       case 'swim':
         u.swimT -= dt;
-        if (u.swimT <= 0) { u.x = clamp(u.x, -4, 5); u.z = this.side * ZA; u.y = DECK_Y + 0.06; u.state = 'reserve'; this.queue.push({ u, method: 'plank' }); }
+        if (u.swimT <= 0) { u.x = clamp(u.x, -4, 5); u.z = this.side * ZA; u.y = DECK_Y + 0.06; this.deploy(u, 'plank'); }
         break;
       case 'fight': {
         u.think -= dt;
@@ -392,7 +471,6 @@ export class Battle {
         if (d > reach) {
           const st = u.def.speed * dt; u.moving = true; u.face = Math.atan2(dx, dz);
           u.x = clamp(u.x + dx / d * st, RECT.x0, RECT.x1); u.z = clamp(u.z + dz / d * st, RECT.z0, RECT.z1);
-          if (t && t.asset && u.x === RECT.x0 && Math.hypot(gx - u.x, gz - u.z) <= reach + 0.9) reach += 0.9;   // quarterdeck edge
         }
         if (t && Math.hypot(gx - u.x, gz - u.z) <= reach + 0.9 * (u.x <= RECT.x0 + 0.01) && u.cd <= 0) {
           u.cd = u.def.rate * (0.85 + R() * 0.3); u.swing = 1; u.face = Math.atan2(dx, dz);
@@ -435,6 +513,22 @@ export class Battle {
         if (t.def.model === 'keg') { this.explode(t.x, DECK_Y + 0.4, t.z, 0.9); this.root.remove(t.mesh); } else sfx.hit();
         for (const v of this.units) if (v.team === 'A' && v.state === 'fight' && Math.hypot(v.x - t.x, v.z - t.z) < 1.7) this.hurt(v, t.def.dmg);
         break;
+      }
+    }
+  }
+  /** A deck section is captured once your pirates hold it with no defenders left in it. */
+  stepZones(dt) {
+    for (let i = 0; i < 3; i++) {
+      if (this.captured[i]) continue;
+      const z = ZONES[i]; let a = 0, d = 0;
+      for (const u of this.units) if (u.state === 'fight' && u.x >= z.x0 && u.x <= z.x1) { if (u.team === 'A') a++; else d++; }
+      this.capT[i] = a > 0 && d === 0 ? this.capT[i] + dt : 0;
+      if (this.capT[i] > 1.5) {
+        this.captured[i] = true;
+        const pole = new T.Group(); pole.position.set((z.x0 + z.x1) / 2, DECK_Y, this.side * -2.2);
+        const p = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, 2.2, 6), mat('#6b3a1a')); p.position.y = 1.1; pole.add(p);
+        const f = new T.Mesh(new T.BoxGeometry(0.8, 0.5, 0.04), mat(this.atkColor)); f.position.set(0.42, 1.9, 0); pole.add(f); this.root.add(pole);
+        if (!this.spectate) { this.toast(`🏴 ${z.name} captured — you can drop troops there!`); sfx.coin(); }
       }
     }
   }
@@ -489,30 +583,29 @@ export class Battle {
     this.render(dtReal);
   }
   step(dt) {
-    if (this.phase === 'done') return;
+    if (this.phase === 'assess') { this.stepFx(dt); return; }
+    if (this.phase === 'approach') { this.apT += dt; if (this.spectate && this.apT > 1.4) this.chooseSide(R() < 0.5 ? 1 : -1); return; }
     if (this.phase === 'intro') {
       this.intro -= dt;
-      const p = 1 - Math.max(0, this.intro) / 3.2, e = 1 - Math.pow(1 - p, 3);
-      this.shipOff = -46 * (1 - e); this.aShip.position.x = this.shipOff;
-      if (this.intro <= 0) { this.phase = 'fight'; this.shipOff = 0; this.toast(this.spectate ? '🚨 Boarders incoming!' : '⚔️ Board \'em! Pick a method, tap your crew.'); }
+      const p = 1 - Math.max(0, this.intro) / 3.6, e = 1 - Math.pow(1 - p, 3), sm = p * p * (3 - 2 * p);
+      this.aShip.position.x = -30 * (1 - e); this.aShip.position.z = this.side * ZA * sm; this.aShip.rotation.y = -this.side * 0.3 * Math.sin(Math.PI * p);
+      if (this.intro <= 0) {
+        this.phase = 'fight'; this.aShip.position.set(0, 0, this.side * ZA); this.aShip.rotation.y = 0; this.el.bottom.style.display = '';
+        if (!this.spectate) this.sel = this.hand[0];
+        this.toast(this.spectate ? '🚨 Boarders incoming!' : '⚔️ Drag your crew onto your deck to send them over!');
+      }
       return;
     }
-    if (this.phase === 'over') { this.overT -= dt; if (this.overT <= 0) { this.phase = 'done'; this.cfg.onEnd(); } this.stepFx(dt); return; }
-    this.t += dt; this.coinCd -= dt; this.broadsideCd -= dt;
+    if (this.phase === 'over') { this.overT -= dt; if (this.overT <= 0) { this.phase = 'assess'; this.el.bottom.style.display = 'none'; this.el.tags.style.display = 'none'; Object.assign(this.orbit, { az: (this.side > 0 ? Math.PI : 0) + 0.6, pol: 0.9, r: this.portrait ? 40 : 25 }); this.orbit.target.z = 0; this.orbit.target.y = 1; this.cfg.onEnd(this); } this.stepFx(dt); return; }
+    this.t += dt; this.coinCd -= dt;
     if (this.phase === 'fight') { this.directorTick(dt); this.botDeploy(dt); }
     else if (this.phase === 'closing') this.closingTick();
     else if (this.phase === 'surge') {
-      if (!this.units.some(u => u.team === 'A' && u.state !== 'dead' && u.state !== 'reserve')) this.finish(1.8, this.spectate ? '🛡️ Boarders repelled — your ship held!' : '☠️ Boarding party wiped out!');
-    }
-    // deployment queue
-    this.queueCd -= dt;
-    if (this.queue.length && this.queueCd <= 0 && this.phase !== 'surge') {
-      const q = this.queue.shift(); this.queueCd = q.method === 'cannon' ? 1.1 : 0.35;
-      if (q.u.state === 'reserve') this.deploy(q.u, q.method);
+      if (!this.units.some(u => u.team === 'A' && u.state !== 'dead')) this.finish(1.8, this.spectate ? '🛡️ Boarders repelled — your ship held!' : '☠️ Boarding party wiped out!');
     }
     for (const p of this.planks) if (p.t >= 0 && p.t < 1) { p.t = Math.min(1, p.t + dt / 1.2); p.mesh.scale.z = p.t; p.mesh.position.z = this.side * (ZA - 2.7 - 1.85 * p.t - 0.4); }
     for (const u of this.units) this.stepUnit(u, dt);
-    this.separate(); this.stepGuns(dt); this.stepFx(dt);
+    this.separate(); this.stepGuns(dt); this.stepZones(dt); this.stepFx(dt);
   }
   stepFx(dt) {
     for (let i = this.shots.length - 1; i >= 0; i--) {
@@ -529,11 +622,27 @@ export class Battle {
     for (let i = this.units.length - 1; i >= 0; i--) { const u = this.units[i]; if (u.state === 'dead' && u.deadT > 1.6) { this.root.remove(u.mesh); this.units.splice(i, 1); } }
     if (this.fallingMast && this.fallingMast.rotation.x < 1.45) this.fallingMast.rotation.x += dt * (0.3 + this.fallingMast.rotation.x * 2);
   }
+  /** Camera per screen: approach (top-down), first boarding (down the gap), overwatch (orbit), focused (follow), assessment (slow circle). */
+  applyCam(dt, snap) {
+    let p;
+    if (this.phase === 'approach') p = [-44 - (this.portrait ? 26 : 0), 30 + (this.portrait ? 30 : 0), 0, -9, 0, 0];
+    else if (this.phase === 'intro') { const z = this.side * ZA / 2; p = [-21, 5.2, z, 8, 3.4, z]; }
+    else if (this.follow && this.follow.state !== 'dead') {
+      const u = this.follow; let da = u.face - this.fAng; da = Math.atan2(Math.sin(da), Math.cos(da)); this.fAng += da * Math.min(1, dt * 2.5);
+      const sx = Math.sin(this.fAng), sz = Math.cos(this.fAng);
+      const back = this.portrait ? 6 : 5, up = this.portrait ? 3.6 : 2.9;
+      p = [u.x - sx * back, u.y + up, u.z - sz * back, u.x + sx * 3, u.y + 0.7, u.z + sz * 3];
+    } else { if (this.phase === 'assess') this.orbit.az += dt * 0.12; p = this.orbit.pose(); }
+    const k = snap || 1 - Math.exp(-dt * (this.phase === 'intro' ? 1.6 : 3.2));
+    this.cp.x += (p[0] - this.cp.x) * k; this.cp.y += (p[1] - this.cp.y) * k; this.cp.z += (p[2] - this.cp.z) * k;
+    this.cl.x += (p[3] - this.cl.x) * k; this.cl.y += (p[4] - this.cl.y) * k; this.cl.z += (p[5] - this.cl.z) * k;
+    this.camera.position.copy(this.cp); this.camera.lookAt(this.cl);
+  }
   render(dt) {
     const now = performance.now() / 1000;
     for (const u of this.units) {
-      const m = u.mesh, off = (u.team === 'A' && (u.state === 'reserve' || u.state === 'walk' || u.state === 'wait') && !u.ally) ? this.shipOff : 0;
-      m.position.set(u.x + off, u.y + (u.moving ? Math.abs(Math.sin(now * 11 + u.walkT)) * 0.06 : 0), u.z);
+      const m = u.mesh;
+      m.position.set(u.x, u.y + (u.moving ? Math.abs(Math.sin(now * 11 + u.walkT)) * 0.06 : 0), u.z);
       let dr = u.face - m.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); m.rotation.y += dr * 0.25;
       const P = m.userData.parts;
       if (P.legL) { const sw = u.moving ? Math.sin(now * 11 + u.walkT) * 0.7 : 0; P.legL.rotation.x = sw; P.legR.rotation.x = -sw; }
@@ -541,10 +650,16 @@ export class Battle {
       if (u.state === 'dead') { m.rotation.z = Math.min(Math.PI / 2, u.deadT * 6); m.position.y = u.y - Math.max(0, u.deadT - 0.6) * 0.5; m.scale.multiplyScalar(u.deadT > 0.8 ? 0.94 : 1); }
       if (u.state === 'swim') m.position.y = -0.35 + Math.sin(now * 6) * 0.08;
     }
-    if (this.focus) { this.ring.position.set(this.focus.x, this.focus.y + 0.15 + Math.sin(now * 5) * 0.08, this.focus.z); this.ring.rotation.z = now * 2; }
     if (this.allyBoat) this.allyBoat.position.y = -0.3 + Math.sin(now * 1.4) * 0.12;
     this.aShip.position.y = Math.sin(now * 0.9) * 0.05; this.aShip.rotation.x = Math.sin(now * 0.7) * 0.012;
-    this.orbit.apply();
+    // placement zones glow while a card is in hand
+    if (this.ownMesh) {
+      const on = this.phase === 'fight' && !this.spectate && this.sel && this.sel.n > 0, bs = on && this.sel.key === 'broadside', op = 0.2 + Math.sin(now * 5) * 0.08;
+      this.ownMesh.visible = on && !bs; this.ownMesh.material.opacity = op;
+      this.aimMesh.visible = !!bs; this.aimMesh.material.opacity = op;
+      this.zoneMesh.forEach((m, i) => { m.visible = on && !bs && this.captured[i]; m.material.opacity = op; });
+    }
+    this.applyCam(dt);
     this.renderHud();
   }
   renderHud() {
@@ -554,43 +669,44 @@ export class Battle {
     el.timer.classList.toggle('low', left < 10);
     const nA = this.aliveA(), nD = this.units.filter(u => u.team === 'D' && u.state !== 'dead').length;
     (this.spectate ? el.foe : el.me).textContent = '⚔️ ' + nA; (this.spectate ? el.me : el.foe).textContent = '🛡️ ' + nD;
-    const prog = Math.min(this.f, this.progress());
+    const prog = Math.min(this.f, this.progress()), ended = this.phase === 'over' || this.phase === 'assess' || this.phase === 'surge';
     if (this.mode === 'pillage') {
-      const gold = this.phase === 'over' || this.phase === 'done' || this.phase === 'surge' ? o.payout : Math.min(o.payout, Math.round(prog * 2 * cfg.wager));
-      const net = gold - cfg.wager;
+      const gold = ended ? o.payout : Math.min(o.payout, Math.round(prog * 2 * cfg.wager)), net = gold - cfg.wager;
       el.objl.textContent = 'Booty'; el.objbar.style.width = (prog * 100).toFixed(1) + '%';
       el.objv.textContent = `${net >= 0 ? '+' : '−'}${Math.abs(net)} 🪙`; el.objv.className = 'b-obj-val ' + (net >= 0 ? 'pos' : 'neg');
     } else {
       el.objl.textContent = this.spectate ? 'Your bridge' : 'Enemy bridge'; el.objbar.style.width = ((1 - prog) * 100).toFixed(1) + '%';
       el.objv.textContent = Math.ceil((1 - prog) * 100) + '%';
     }
+    const focused = !!this.follow, lm = focused ? 'name' : 'plain';
+    if (lm !== this.labelMode) { this.labelMode = lm; for (const a of this.assets) { a.tlabel.textContent = a.labels[lm]; a.tlabel.style.display = a.labels[lm] ? '' : 'none'; } el.over.style.display = focused ? '' : 'none'; }
+    const put = (tag, x, y, z) => { v3.set(x, y, z).project(this.camera); const show = v3.z < 1 && Math.abs(v3.x) < 1.1; tag.style.display = show ? '' : 'none'; if (show) tag.style.transform = `translate(${((v3.x + 1) / 2 * W).toFixed(1)}px,${((1 - v3.y) / 2 * H).toFixed(1)}px) translate(-50%,-100%)`; return show; };
+    const live = this.phase !== 'approach' && this.phase !== 'intro';
     for (const a of this.assets) {
       if (!a.alive) continue;
-      v3.set(a.x, a.y + (a.isBridge ? 2.9 : 1.5), a.z).project(this.camera);
-      const show = v3.z < 1 && (this.mode === 'pillage' || a.isBridge || a.hp < a.maxHp);
-      a.tag.style.display = show ? '' : 'none';
-      if (show) { a.tag.style.transform = `translate(${((v3.x + 1) / 2 * W).toFixed(1)}px,${((1 - v3.y) / 2 * H).toFixed(1)}px) translate(-50%,-100%)`; a.tbar.style.width = (a.hp / a.maxHp * 100).toFixed(0) + '%'; }
+      const want = live && (focused || this.mode === 'pillage' || a.isBridge || a.hp < a.maxHp);
+      if (!want) { a.tag.style.display = 'none'; } else if (put(a.tag, a.x, a.y + (a.isBridge ? 2.9 : 1.5), a.z)) a.tbar.style.width = (a.hp / a.maxHp * 100).toFixed(0) + '%';
       a.mesh.position.x = a.x + (a.shake > 0 ? (R() - 0.5) * 0.08 : 0);
     }
+    if (focused) {
+      const u = this.follow, tg = u.target?.unit;
+      el.ftag.textContent = `${PIRATE[u.type].upgrades[u.tier - 1] || PIRATE[u.type].name} · ${Math.max(0, Math.ceil(u.hp / u.maxHp * 100))}%`; put(el.ftag, u.x, u.y + 1.5 * (u.def.look.scale || 1), u.z);
+      if (tg && tg.state !== 'dead') { el.ttag.textContent = `${PIRATE[tg.type].name} · Tier ${tg.tier + 1}`; put(el.ttag, tg.x, tg.y + 1.5, tg.z); } else el.ttag.style.display = 'none';
+    } else { el.ftag.style.display = 'none'; el.ttag.style.display = 'none'; }
     if (!this.spectate) {
-      const counts = {}; for (const u of this.reserves(u => !u.ally)) counts[u.type] = (counts[u.type] || 0) + 1;
-      const key = JSON.stringify(counts);
-      if (key !== this.crewKey) {
-        this.crewKey = key;
-        const total = Object.values(counts).reduce((a, b) => a + b, 0);
-        el.crew.innerHTML = total ? Object.entries(counts).map(([t, n]) => `<button data-t="${t}"><i style="background:${PIRATE[t].look.body}">${PIRATE[t].name[0]}</i><b>${PIRATE[t].name.split(' ').slice(-1)[0]}</b><em>×${n}</em></button>`).join('') + `<button data-t="*" class="all"><i>⚔️</i><b>All</b><em>×${total}</em></button>` : '<span class="b-allout">All hands are over the side!</span>';
+      const key = this.hand.map(c => c.n).join() + (this.sel?.key || '');
+      if (key !== this.deckKey) {
+        this.deckKey = key;
+        el.deck.innerHTML = this.hand.map(c => {
+          const p = c.item ? null : PIRATE[c.type];
+          return `<button data-k="${c.key}" class="${c === this.sel ? 'on' : ''} ${c.n <= 0 ? 'out' : ''} ${c.item ? 'item' : ''}"><i style="background:${p ? p.look.body : '#fff'}">${p ? p.name[0] : c.icon}</i><b>${p ? p.name.split(' ').slice(-1)[0] : c.name}</b><em>×${c.n}</em></button>`; }).join('');
+        const sc = this.sel;
+        el.hint.textContent = !sc ? 'Pick a card, or tap a pirate to follow them' : sc.item ? sc.desc : `${PIRATE[sc.type].name}: drag onto your ship or a captured deck`;
       }
-      el.broad.disabled = this.broadsideCd > 0;
-      el.broad.textContent = this.broadsideCd > 0 ? `💣 ${Math.ceil(this.broadsideCd)}s` : '💣 Broadside';
     }
   }
   dispose() {
     this.orbit.dispose(); this.world.scene.remove(this.root); this.hud.innerHTML = ''; clearTimeout(this.toastT);
-    this.root.traverse(o => { if (o.geometry && !SHARED.has(o.geometry)) o.geometry.dispose?.(); });
-    this.phase = 'done';
+    this.phase = 'assess'; this.disposed = true;
   }
 }
-const SPH = new T.SphereGeometry(1, 8, 6), BALL = new T.MeshBasicMaterial({ color: '#1b1b1f' });
-const SHARED = new Set([SPH]);
-// how many raiders the director keeps standing until the planned end
-function o_minKeep(o) { return o.endKind === 'stifle' ? 1 : 2; }

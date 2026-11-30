@@ -1,5 +1,5 @@
 // Persistent player state + economy helpers.
-import { ASSET, ASSETS, PIRATE, PIRATES, PER_GOLD, HOUSE, goldValue, maxWagerForLevel, raidPartyCap,
+import { ASSET, ASSETS, PIRATE, PIRATES, PER_GOLD, HOUSE, PROD_SPEED, goldValue, maxWagerForLevel, raidPartyCap,
   CAPTAIN_NAMES, SHIP_NAMES, PALETTES } from './data.js';
 
 const KEY = 'qfb-save-v1';
@@ -9,7 +9,7 @@ const fresh = () => ({
   assets: { swivel: 2, kegs: 2, bucket: 1, still1: 1, mill1: 1, mine: 1 },
   stats: { raids: 0, wins: 0, wagered: 0, paid: 0, defended: 0 },
   inbox: [], nextAttackAt: Date.now() + 90e3, idleUntil: 0,
-  lastTick: Date.now(), pending: null, seenIntro: false,
+  lastTick: Date.now(), pending: null, seenIntro: false, stores: {}, builds: [],
 });
 
 export let S = fresh();
@@ -52,10 +52,21 @@ function pay(cost, cur, useGold) {
   S[cur] -= cost; return true;
 }
 export function buyAsset(id, useGold = false) {
-  const a = ASSET[id], have = S.assets[id] || 0;
+  const a = ASSET[id], have = assetCount(id);
   if (!a || have >= a.max || shipLevel() < a.unlock) return false;
   if (!pay(a.cost, a.cur, useGold)) return false;
-  S.assets[id] = have + 1; save(); return true;
+  const now = Date.now();
+  S.builds.push({ id, start: now, done: now + buildSeconds(a) * 1000 });   // the crew builds it in the harbour scene
+  save(); return true;
+}
+export const assetCount = (id) => (S.assets[id] || 0) + S.builds.filter(b => b.id === id).length;
+export const buildSeconds = (a) => Math.round(Math.min(45, Math.max(6, 5 + goldValue(a.cost, a.cur) * 3)));
+export function completeBuilds(now = Date.now()) {
+  const done = S.builds.filter(b => b.done <= now);
+  if (!done.length) return done;
+  S.builds = S.builds.filter(b => b.done > now);
+  for (const b of done) S.assets[b.id] = (S.assets[b.id] || 0) + 1;
+  save(); return done;
 }
 export const crewCount = () => Object.values(S.crew).reduce((s, c) => s + c.n, 0);
 export function buyPirate(id, useGold = false) {
@@ -99,11 +110,22 @@ export function productionRates() {
   return r;
 }
 export function tickProduction(now = Date.now()) {
-  const hrs = Math.min(8, (now - S.lastTick) / 3.6e6);   // stores fill for up to 8h away
+  const hrs = Math.min(8, (now - S.lastTick) / 3.6e6);
   S.lastTick = now;
   if (hrs <= 0) return;
-  const r = productionRates();
-  for (const k in r) S[k] += r[k] * hrs;
+  const carl = S.crew.carl?.n ? 1.5 : 1;
+  for (const [id, n] of Object.entries(S.assets)) {
+    const p = ASSET[id]?.produces; if (!p) continue;
+    const rate = n * p.perHour * (p.cur === 'jewels' || p.cur === 'silver' ? carl : 1) * PROD_SPEED;
+    S.stores[id] = Math.min(storeCap(id), (S.stores[id] || 0) + rate * hrs);   // waits in the building until collected
+  }
+}
+export const storeCap = (id) => Math.max(2, (S.assets[id] || 0) * ASSET[id].produces.perHour * PROD_SPEED / 6);
+export function collect(id) {
+  const amt = Math.floor(S.stores[id] || 0), cur = ASSET[id].produces.cur;
+  if (amt < 1) return null;
+  S.stores[id] -= amt; S[cur] += amt; save();
+  return { cur, amt };
 }
 
 // ---- Rivals ----

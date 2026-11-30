@@ -60,7 +60,22 @@ export const PIRATES = [
   P('davy', 'Davy Jones', { desc: 'Nobody is quite sure whose side he is on.', weapon: 'The deep', dmg: 70, hp: 500, range: 2, rate: 1.2, cost: 80, costCur: 'jewels', unlock: 15, max: 1, look: { body: '#2d6a4f', skin: '#74c69d', beard: '#1b4332', hat: 'captain', hatColor: '#081c15', weapon: 'hook', scale: 1.4 } }),
 ];
 export const PIRATE = Object.fromEntries(PIRATES.map(p => [p.id, p]));
-PIRATES.forEach(p => { p.costCur = p.costCur || 'rum'; });
+// Archetype behaviour: what each pirate goes for once aboard, and how they get across.
+export const PREFS = {
+  crew: { label: 'Enemy crew', icon: '⚔️' }, guns: { label: 'Guns & defences', icon: '🔫' }, structs: { label: 'Any structure', icon: '🔨' },
+  loot: { label: 'Mills, stills & mines', icon: '💰' }, bridge: { label: "Captain's bridge", icon: '🏴‍☠️' },
+};
+const PREF = { bo: 'crew', ivan: 'crew', bros: 'crew', cook: 'crew', pete: 'crew', gunnar: 'crew', croc: 'crew', jack: 'guns', lou: 'guns', bart: 'guns', whaler: 'guns', mcgear: 'guns', crab: 'guns',
+  connor: 'structs', monkey: 'structs', cannonier: 'structs', carl: 'loot', pablo: 'bridge', clash: 'bridge', bluebeard: 'bridge', davy: 'bridge' };
+const BOARD = { jack: 'grapple', bart: 'grapple', whaler: 'grapple', lou: 'swing', monkey: 'swing', pete: 'swing', mcgear: 'swing', cannonier: 'cannon', crab: 'cannon', pablo: 'cannon' };
+export const BOARD_LABEL = { plank: '🪵 Walks the plank', grapple: '🪝 Grapples across', swing: '🪢 Swings over', cannon: '💥 Fired from a cannon' };
+PIRATES.forEach(p => { p.costCur = p.costCur || 'rum'; p.pref = PREF[p.id] || 'crew'; p.board = BOARD[p.id] || 'plank'; });
+// Battle items: every raid carries a fixed supply.
+export const ITEMS = [
+  { key: 'broadside', name: 'Broadside', icon: '💣', n: 3, desc: 'Cannon volley on any part of the enemy ship.' },
+  { key: 'rum', name: 'Rum', icon: '🥃', n: 2, desc: 'Heals your pirates around the drop point.' },
+];
+export const PROD_SPEED = 12;   // prototype pacing: production runs 12x the listed hourly rate so the harbour stays lively
 
 // kind drives the 3D model + behaviour: gun (ranged), trap (hidden hazard), prod (produces currency), struct, special
 const A = (id, name, cat, kind, o) => ({ id, name, cat, kind, unlock: 1, max: 3, hp: 200, ...o });

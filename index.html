@@ -18,25 +18,27 @@
 <canvas id="c"></canvas>
 
 <div id="home" class="layer">
+  <div id="home-tags" class="h-tags"></div>
   <div id="top" class="top"></div>
-  <div class="title"><h1>Quest <span>for</span> Booty</h1></div>
-  <div class="side-btns">
+    <div class="side-btns">
     <button id="idle-btn" class="pill">🛟 Go idle</button>
     <button id="mute-btn" class="pill round">🔊</button>
   </div>
   <div class="home-bottom">
-    <button id="sail" class="btn big red">⚔️ SET SAIL</button>
+    <button id="sail" class="btn big red">⚔️ ATTACK</button>
     <nav class="nav">
       <button id="nav-shop"><span>⚓</span>Shipyard</button>
       <button id="nav-crew"><span>🏴‍☠️</span>Crew</button>
       <button id="nav-rep"><span>📜</span>Reports<i id="rep-badge" class="badge"></i></button>
-      <button id="nav-info"><span>ℹ️</span>How it works</button>
+      <button id="nav-info"><span>ℹ️</span>Info</button>
     </nav>
   </div>
 </div>
 
 <div id="battle-hud" class="layer" style="display:none"></div>
+<div id="scout" class="layer" style="display:none"></div>
 <div id="sheet" class="sheet"></div>
+<div id="wash" class="wash"><i></i><i></i><i></i><i></i><i></i><i></i></div>
 <div id="toast" class="toast"></div>
 
 <script type="module" src="js/main.js"></script>
