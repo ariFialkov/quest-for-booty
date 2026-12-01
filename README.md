@@ -87,10 +87,14 @@ All three are tuned to ~95% return to player in `HOUSE` (`js/data.js`).
 | `js/thumbs.js` | Portraits rendered from the 3D models for shop, crew and battle cards |
 | `js/models.js` | The sea (GPU swells mirrored in JS so ships ride them, scrolling flow, wakes and spray), sky, islands, gulls |
 | `js/harbor.js`, `js/scout.js`, `js/main.js` | Harbour and scouting scenes, menus, screen flow |
-| `sw.js`, `manifest.webmanifest` | PWA shell (bump `VERSION` in `sw.js` on each deploy) |
+| `sw.js`, `manifest.json` | PWA shell (bump `VERSION` in `sw.js` on each deploy) |
 
 ## Before real money
 
 Gold here is play money in `localStorage`. For real wagering the draw in `outcome.js` has to move to a server with a
 certified RNG and a wallet (Gnarcadia / Gnarcoin), and the game needs the licensing, age/KYC checks and
 responsible-play limits of the markets it runs in. Keep the in-game disclosure of chance-based outcomes and bot opponents.
+
+## Build
+
+There is no compile step. `./build.sh` copies the files the game needs into `build/`, ready to upload.
