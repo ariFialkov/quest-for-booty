@@ -1,4 +1,4 @@
-// Hover info card: fades in next to the pointer over assets and crew, in the harbour and in battle.
+// Hover label: plain text that fades in directly above an asset or pirate, in the harbour and in battle.
 import { icon } from './icons.js';
 import { CUR, PREFS } from './data.js';
 
@@ -6,12 +6,8 @@ const el = () => document.getElementById('tip');
 export function showTip(html, x, y, cls = '') {
   const t = el();
   if (t.dataset.h !== html) { t.innerHTML = html; t.dataset.h = html; }
-  t.className = 'tip panel show ' + cls;
-  const w = t.offsetWidth, h = t.offsetHeight;
-  let px = x + 16, py = y - h - 12;
-  if (px + w > innerWidth - 6) px = x - w - 16;
-  if (py < 6) py = y + 18;
-  t.style.transform = `translate(${Math.max(6, px)}px,${py}px)`;
+  t.className = 'tip show ' + cls;
+  t.style.transform = `translate(${x.toFixed(1)}px,${Math.max(40, y).toFixed(1)}px) translate(-50%,-100%)`;      // (x, y) = the point just above the thing's head
 }
 export function hideTip() { el().classList.remove('show'); }
 export const pill = (ic, v, extra = '') => `<span class="pill ${extra}">${icon(ic)}<b>${v}</b></span>`;

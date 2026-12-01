@@ -7,7 +7,8 @@
 // sides, tops up with ship cannon fire and, when the planned end arrives, closes the fight out, so the final
 // booty always equals the drawn payout.
 import { T, makePirate, makeAsset, makeRubble, DECK_Y, mat } from './models.js';
-import { shipSpec, buildShip, makeBridge, entryPos, sizeOf, clampDeck, cellsMesh, faceOut } from './ships.js';
+import { shipSpec, buildShip, makeBridge, entryPos, sizeOf, clampDeck, cellsMesh, faceOut, fixedObstacles } from './ships.js';
+import { steerMove, pushOut, blocked } from './nav.js';
 import { PIRATE, PIRATES, ASSET, BRIDGE, MAINMAST, ITEMS, goldValue, defenderSlots } from './data.js';
 import { curveAt } from './outcome.js';
 import { Orbit } from './orbit.js';
@@ -21,6 +22,10 @@ const TEAM = { you: '#35d39a', ally: '#5ab8ff', foe: '#e4483d' };       // sash 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const R = Math.random;
 const v3 = new T.Vector3(), ray = new T.Raycaster(), ndc = new T.Vector2();
+// Where each weapon's shot leaves it: [part, x, y, z] in that part's local space.
+const MUZZLE = { swivel: ['barrel', 0, 0, 0.74], cannon: ['barrel', 0, 0, 0.9], figurehead: ['barrel', 0, 0, 0.55], ballista: ['turret', 0, 0.14, 0.98], harpoon: ['turret', 0, 0.02, 1.18], catapult: ['arm', 0, 0.06, -0.93], trebuchet: ['arm', 0, -0.44, -0.68], oilhose: ['nozzle', 0, 0.12, 0.26] };
+const GUN_LEN = { pistol: 0.22, musket: 0.72, blunderbuss: 0.4, harpoon: 0.5, scope: 0.3 };
+const vA = new T.Vector3(), vD = new T.Vector3(), vM = new T.Vector3();
 const SPH = new T.SphereGeometry(1, 8, 6), BALL = new T.MeshBasicMaterial({ color: '#1b1b1f' });
 const CHIP = new T.BoxGeometry(0.16, 0.04, 0.07), BOLT = new T.BoxGeometry(0.05, 0.05, 0.9), WOODM = new T.MeshBasicMaterial({ color: '#7a5230' }), BULLET = new T.MeshBasicMaterial({ color: '#fff3b0' }), ROCK = new T.MeshBasicMaterial({ color: '#6b6f76' }), GLOB = new T.MeshBasicMaterial({ color: '#b8a13c' });
 
@@ -57,27 +62,40 @@ export class Battle {
     const D = this.D, lay = cfg.defender.layout;
     const add = (def, pos, weight, r = 0.7, mesh = null) => {
       if (!mesh) { mesh = makeAsset(def.model, cfg.defender.palette); mesh.position.set(pos.x, pos.y, pos.z); mesh.rotation.y = faceOut(pos.z); if (r > 1) mesh.scale.setScalar(1.7); }
-      root.add(mesh);
+      this.dShip.add(mesh);
       const a = { def, name: def.name, x: pos.x, y: pos.y, z: pos.z, r, hp: def.hp, maxHp: def.hp, weight, mesh, alive: true, cd: 1 + R() * 2, isBridge: def.id === 'bridge' };
       this.assets.push(a); return a;
     };
     this.bridge = add(BRIDGE, { x: D.bridge.x, y: DECK_Y + D.deckH(D.bridge.x), z: 0 }, BRIDGE.weight, 1.9, makeBridge(cfg.defender.palette, cfg.defender.level));
     this.mastA = add(MAINMAST, { x: D.mastPos[0].x, y: DECK_Y + D.deckH(D.mastPos[0].x), z: 0 }, MAINMAST.weight, 0.6);
     for (const e of lay) { const def = ASSET[e.id]; if (def.kind !== 'trap') add(def, entryPos(D, e), (0.6 + goldValue(def.cost, def.cur) / 4), sizeOf(e.id) > 1 ? 1.3 : 0.7); }
+    // colliders on the defender's deck
+    this.obsD = fixedObstacles(D);
+    for (const a of this.assets) if (!a.isBridge && a !== this.mastA) { a.ob = { x: a.x, z: a.z, r: a.r > 1 ? 0.86 : 0.42 }; this.obsD.push(a.ob); }
+    this.freeD = this.dCells.filter(c => !this.obsD.some(o => Math.hypot(o.x - c.x, o.z - c.z) < o.r + 0.3));
+    // the attacker's own deck keeps its bridge and everything built on it: cover, obstacles and working guns
+    const A = this.A, apal = cfg.attacker.palette; this.own = [];
+    this.aShip.add(makeBridge(apal, cfg.attacker.level));
+    for (const e of cfg.attacker.layout || []) {
+      const def = ASSET[e.id]; if (def.kind === 'trap') continue;
+      const q = entryPos(A, e), big = sizeOf(e.id) > 1, mesh = makeAsset(def.id, apal); mesh.position.set(q.x, q.y + 0.02, q.z); if (big) mesh.scale.setScalar(1.7); this.aShip.add(mesh);
+      this.own.push({ def, mesh, lx: q.x, lz: q.z, x: q.x, z: q.z, y: q.y, r: big ? 0.86 : 0.42, fireT: 9 });
+    }
+    this.ports = []; for (let x = A.qdX - 1.5; x < A.x0 + A.L * 0.8; x += 2) this.ports.push(x);       // gun-deck ports along the hull
     const tw = this.assets.reduce((s, a) => s + a.weight, 0);
     for (const a of this.assets) a.value = a.weight / tw;
     for (const e of lay.filter(e => ASSET[e.id].kind === 'trap')) {   // hidden until sprung
       const id = e.id, tp = entryPos(D, e);
-      const mesh = makeAsset(ASSET[id].model); mesh.visible = false; root.add(mesh);
+      const mesh = makeAsset(ASSET[id].model); mesh.visible = false; this.dShip.add(mesh);
       const t = { def: ASSET[id], x: tp.x, z: tp.z, y: tp.y, armed: true, mesh };
       mesh.position.set(t.x, t.y + 0.02, t.z); this.traps.push(t);
     }
     // the deck: troops grouped by type, plus items
     const youAttack = !this.spectate, by = new Map();
-    for (const c of cfg.attacker.crew) { const h = by.get(c.type) || { key: c.type, type: c.type, tier: c.tier || 0, n: 0 }; h.n++; by.set(c.type, h); }
+    for (const c of cfg.attacker.crew) { const h = by.get(c.type) || { key: c.type, type: c.type, tier: c.tier || 0, n: 0, per: PIRATE[c.type].pair ? 2 : 1 }; h.n++; by.set(c.type, h); }
     this.hand = [...by.values(), ...ITEMS.map(i => ({ ...i, item: true }))];
     this.atkColor = youAttack ? TEAM.you : TEAM.foe;
-    this.totalA = cfg.attacker.crew.length;
+    this.totalA = cfg.attacker.crew.reduce((n, c) => n + (PIRATE[c.type].pair ? 2 : 1), 0);
     // defenders
     const nDef = cfg.defender.crewCount || defenderSlots(cfg.defender.level);
     this.defPool = cfg.defender.crew?.length ? cfg.defender.crew : PIRATES.filter(p => p.unlock <= Math.max(2, cfg.defender.level) && !p.max).map(p => ({ type: p.id, tier: 0 }));
@@ -90,26 +108,32 @@ export class Battle {
   /** Port (-1) or starboard (+1): everything that depends on the side is created here. */
   chooseSide(s) {
     if (this.phase !== 'approach') return;
-    this.side = s; this.phase = 'intro'; this.intro = 3.6; this.cfg.onEvent?.('side');
+    this.side = s; this.phase = 'intro'; this.intro = 4.8; this.cfg.onEvent?.('side');
+    // own-deck objects in battle coordinates; guns turn to face the enemy
+    for (const o of this.own) { o.z = o.lz + s * this.ZA; o.mesh.rotation.y = s > 0 ? Math.PI : 0; }
+    this.obsA = [...fixedObstacles(this.A).map(o => ({ ...o, z: o.z + s * this.ZA })), ...this.own];
+    this.ownGuns = this.own.filter(o => o.def.kind === 'gun' && o.def.range > 4 && MUZZLE[o.def.id]);
     this.el.appr.style.display = 'none'; sfx.click();
-    this.planks = [this.pLo + 0.4, (this.pLo + this.pHi) / 2, this.pHi - 0.4].map(x => {
+    this.planks = [this.pLo + 0.4, (this.pLo + this.pHi) / 2, this.pHi - 0.4].map(x0 => {
+      const x = this.clearX(x0, (q) => this.railA(q) + s * 0.4);
       const za = this.railA(x) + s * 0.5, zd = this.railD(x) - s * 0.5, len = Math.abs(za - zd);
       const p = new T.Mesh(new T.BoxGeometry(0.8, 0.09, len), mat('#e3b577')); p.position.set(x, DECK_Y + 0.62, za); p.visible = false; this.root.add(p);
       return { x, mesh: p, t: -1, za, len };
     });
-    const own = cellsMesh([...this.A.cells.values()].filter(c => !c.res), '#4dff88'); own.position.z = s * this.ZA;
+    const own = cellsMesh([...this.A.cells.values()].filter(c => !c.res), '#4dff88');
     this.zoneMesh = this.zones.map(z => cellsMesh([...this.D.cells.values()].filter(c => c.x >= z.x0 && c.x < z.x1), '#4dff88'));
     this.ownMesh = own; this.aimMesh = cellsMesh([...this.D.cells.values()], '#ff5a5f');
-    for (const m of [own, this.aimMesh, ...this.zoneMesh]) { m.visible = false; this.root.add(m); }
+    for (const m of [this.aimMesh, ...this.zoneMesh]) { m.visible = false; this.dShip.add(m); }
+    own.visible = false; this.aShip.add(own);
     Object.assign(this.orbit, { az: (s > 0 ? 0 : Math.PI) + (this.portrait ? 1.0 : 0.3) }); this.orbit.target.z = s * this.ZA * 0.18;
     this.toast(this.spectate ? 'Sails on the horizon!' : (s > 0 ? 'Coming alongside to starboard...' : 'Coming alongside to port...'));
   }
 
-  addUnit(team, c, pos, state, color, ally = false) {
-    const def = PIRATE[c.type], mult = 1 + 0.25 * (c.tier || 0);
-    const mesh = makePirate(def.look, color); this.root.add(mesh);
+  addUnit(team, c, pos, state, color, ally = false, variant = 0) {
+    const def = PIRATE[c.type], mult = (1 + 0.25 * (c.tier || 0)) * (def.pair ? 0.72 : 1);        // a pair shares one card, so each is a bit lighter
+    const mesh = makePirate(def.look, color, variant); this.root.add(mesh);
     const u = { team, def, type: c.type, tier: c.tier || 0, hp: def.hp * mult, maxHp: def.hp * mult, dmg: def.dmg * mult, x: pos.x, z: pos.z, y: DECK_Y + 0.06, mesh, state, cd: R(), think: 0, ally,
-      face: 0, moving: false, lx: pos.x, lz: pos.z, landT: 9,
+      face: 0, moving: false, lx: pos.x, lz: pos.z, landT: 9, bias: R() < 0.5 ? 1 : -1, hunt: R() < 0.5, slot: null,
       anim: { act: 'idle', t: R() * 9, phase: R() * 6, q: 0, hit: 0, seed: R() * 9, armed: true }, atkInfo: attackInfo(mesh.userData.held?.R) };
     mesh.rotation.y = team === 'A' ? Math.PI : 0;
     this.units.push(u); return u;
@@ -118,10 +142,11 @@ export class Battle {
     if (this.defReserve <= 0) return;
     this.defReserve--;
     const c = this.defPool[Math.floor(R() * this.defPool.length)];
-    const pc = this.dCells[Math.floor(R() * this.dCells.length)], post = { x: pc.x, z: pc.z }, hx = this.D.hatch.x;
+    const pc = this.freeD[Math.floor(R() * this.freeD.length)] || this.dCells[0], post = { x: pc.x, z: pc.z }, hx = this.D.hatch.x;
     const u = this.addUnit('D', c, initial ? post : { x: hx, z: (R() - 0.5) }, 'fight', this.defColor);
     u.hp = u.maxHp = u.maxHp * 1.6;
     u.post = post;
+    if (u.def.pair) { const b = this.addUnit('D', c, { x: u.x + 0.5, z: u.z + 0.3 }, 'fight', this.defColor, false, 1); b.hp = b.maxHp = b.maxHp * 1.6; b.post = { x: post.x + 0.8, z: post.z }; b.bro = u; u.bro = b; }
     if (!initial) this.puff(hx, this.dY(hx) + 0.4, 0, '#ffffff', 5, 0.6, 0.5, 0.25);
   }
 
@@ -236,22 +261,25 @@ export class Battle {
     if (card.n <= 0 && this.sel === card) this.sel = this.hand.find(c => c.n > 0 && !c.item) || null;
     if (card.item) return this.useItem(card, x, z);
     const s = this.side, zn = this.zoneAt(x, z);
-    const u = this.addUnit('A', card, { x, z }, 'reserve', this.atkColor);
-    this.puff(x, DECK_Y + 0.5 + (zn === 'own' ? this.A : this.D).deckH(x), z, '#ffffff', 5, 0.7, 0.45, 0.22);
-    if (zn === 'own') { const q = clampDeck(this.A, { x, z: z - s * this.ZA }); u.x = q.x; u.z = q.z + s * this.ZA; u.y = this.aY(u.x); this.deploy(u, u.def.board); }
-    else { const q = clampDeck(this.D, { x, z }); u.state = 'transit'; u.tr = { x0: this.A.mastPos[0].x, z0: s * this.ZA, x1: q.x, z1: q.z, dur: 0.9, t: 0, arc: 2.6, kind: 'swing', y0: DECK_Y + 5 }; }
+    const pair = PIRATE[card.type].pair, made = [];
+    for (let i = 0; i < (pair ? 2 : 1); i++) {
+      const ox = pair ? (i ? 0.38 : -0.38) : 0, u = this.addUnit('A', card, { x: x + ox, z }, 'reserve', this.atkColor, false, i); made.push(u);
+      this.puff(x + ox, DECK_Y + 0.5 + (zn === 'own' ? this.A : this.D).deckH(x), z, '#ffffff', 5, 0.7, 0.45, 0.22);
+      if (zn === 'own') { const q = clampDeck(this.A, { x: x + ox, z: z - s * this.ZA }); u.x = q.x; u.z = q.z + s * this.ZA; pushOut(u, this.obsA); u.y = this.aY(u.x); this.deploy(u, u.def.board); }
+      else { const q = clampDeck(this.D, { x: x + ox, z }); pushOut(q, this.obsD); u.state = 'transit'; u.tr = { x0: this.A.mastPos[0].x, z0: s * this.ZA, x1: q.x, z1: q.z, dur: 0.9 + i * 0.25, t: 0, arc: 2.6, kind: 'swing', y0: DECK_Y + 5 }; }
+    }
+    if (pair) { made[0].bro = made[1]; made[1].bro = made[0]; }
   }
   useItem(card, x, z) {
     if (card.key === 'broadside') {
       for (let i = 0; i < 3; i++) setTimeout(() => {
         if (this.phase !== 'fight') return;
-        const tx = x + (R() - 0.5) * 1.6, tz = z + (R() - 0.5) * 1.6, sx = clamp(tx + R() * 4 - 2, this.A.wx0, this.A.wx1), sz = this.railA(sx), ty = this.dY(tx);
-        this.puff(sx, DECK_Y + 0.2, sz, '#eeeeee', 4, 0.9, 0.6, 0.3); sfx.boom();
-        this.shot(sx, DECK_Y + 0.2, sz, tx, ty + 0.2, tz, 0.55, 1.4, () => {
+        const tx = x + (R() - 0.5) * 1.6, tz = z + (R() - 0.5) * 1.6, ty = this.dY(tx);
+        this.shipFire(tx, ty + 0.2, tz, () => {
           this.explode(tx, ty + 0.4, tz, 0.7);
           for (const a of this.assets) if (a.alive && Math.hypot(a.x - tx, a.z - tz) < 1.5 + a.r) this.assetDamage(a, 55);
           for (const u of this.units) if (u.team === 'D' && u.state === 'fight' && Math.hypot(u.x - tx, u.z - tz) < 1.6) this.hurt(u, 45);
-        }, 0.17);
+        });
       }, i * 180);
     } else {
       this.puff(x, DECK_Y + 0.6 + (this.zoneAt(x, z) === 'own' ? this.A : this.D).deckH(x), z, '#7bf1a8', 10, 1.4, 0.9, 0.25); sfx.coin();
@@ -302,8 +330,8 @@ export class Battle {
     a.alive = false; a.tag.style.display = 'none';
     const mine = this.spectate; this.shakeT = Math.max(this.shakeT || 0, a.isBridge ? 0.6 : 0.28);
     this.float(a.x, a.y + 1.4, a.z, this.mode === 'pillage' && !mine ? `${icon('gold')}+${Math.max(1, Math.round(a.value * 2 * this.cfg.wager))}` : 'Destroyed', (mine ? 'bad' : 'gold') + ' big'); this.feed(`${icon('bomb')}<b>${a.name}</b> destroyed`, mine ? 'bad' : 'good');
-    this.root.remove(a.mesh);
-    const rub = makeRubble(); rub.position.set(a.x, a.y, a.z); if (a.isBridge) rub.scale.setScalar(2.4); this.root.add(rub);
+    this.dShip.remove(a.mesh); if (a.ob) a.ob.dead = true;
+    const rub = makeRubble(); rub.position.set(a.x, a.y, a.z); if (a.isBridge) rub.scale.setScalar(2.4); this.dShip.add(rub);
     this.explode(a.x, a.y + 0.6, a.z, a.isBridge ? 2.2 : 1);
     if (a === this.mastA && this.dShip.userData.masts[0]) this.fallingMast = this.dShip.userData.masts[0];
     if (this.mode === 'pillage' && !this.spectate) this.coinFly(a, 4);
@@ -364,8 +392,8 @@ export class Battle {
 
   // ---------- boarding ----------
   deploy(u, method) {
-    const s = this.side, mid = clamp(u.x, this.pLo, this.pHi);
-    const go = (x, z, then) => { u.state = 'walk'; u.dest = { x, z }; u.onArrive = then; };
+    const s = this.side, mid = this.clearX(clamp(u.x, this.pLo, this.pHi), (q) => this.railA(q) + s * 0.5);
+    const go = (x, z, then) => { u.state = 'walk'; u.dest = { x, z }; u.onArrive = then; u.stuck = 0; };
     const transit = (x1, z1, dur, arc, kind, extra = {}) => { u.state = 'transit'; u.tr = { x0: u.x, z0: u.z, x1, z1, dur, t: 0, arc, kind, y0: u.y, ...extra }; };
     if (method === 'grapple') {
       go(mid, this.railA(mid), () => transit(u.x, this.railD(u.x), 2.3, -0.7, 'grapple', { fall: R() < 0.12, line: this.rope(u.x, this.railA(u.x), this.railD(u.x)) }));
@@ -416,7 +444,7 @@ export class Battle {
   }
 
   // ---------- simulation ----------
-  aliveA() { let n = 0; for (const u of this.units) if (u.team === 'A' && u.state !== 'dead') n++; for (const c of this.hand) if (!c.item) n += c.n; return n; }
+  aliveA() { let n = 0; for (const u of this.units) if (u.team === 'A' && u.state !== 'dead') n++; for (const c of this.hand) if (!c.item) n += c.n * (c.per || 1); return n; }
   hurt(u, dmg) {
     if (u.state === 'dead' || u.state === 'reserve') return;
     if (dmg > 0) u.anim.hit = 1;                                   // flinch
@@ -437,29 +465,69 @@ export class Battle {
     if (this.follow === u) this.follow = null;
     this.puff(u.x, u.y + 0.5, u.z, '#ffffff', 4, 0.5, 0.5, 0.2);
   }
-  /** Archetype targeting: each pirate type is drawn to different things. */
+  /** How many of a team are already on this target (so the rest spread out). */
+  engaged(e, team, me) { let n = 0; for (const o of this.units) if (o !== me && o.team === team && o.state === 'fight' && o.target && (o.target.unit || o.target.asset) === e) n++; return n; }
+  /** Archetype targeting: each pirate type is drawn to different things, and avoids piling onto a crowded target. */
   pickTargetA(u) {
-    const pref = u.def.pref;
-    let best = null, bd = pref === 'crew' ? 8 : 2.2;
-    for (const e of this.units) if (e.team === 'D' && e.state === 'fight') { const d = Math.hypot(e.x - u.x, e.z - u.z); if (d < bd) { bd = d; best = e; } }
+    const pref = u.def.pref, melee = u.def.range <= 1.5, b = u.bro;
+    if (b && b.state === 'fight' && b.target?.unit?.state === 'fight' && Math.hypot(b.target.unit.x - u.x, b.target.unit.z - u.z) < 6) return { unit: b.target.unit };   // brothers back each other up
+    let best = null, bs = 1e9; const aggro = pref === 'crew' ? 9 : melee ? 2.4 : 3.2;
+    for (const e of this.units) if (e.team === 'D' && e.state === 'fight') { const d = Math.hypot(e.x - u.x, e.z - u.z); if (d > aggro) continue; const sc = d * (1 + 0.5 * this.engaged(e, 'A', u)); if (sc < bs) { bs = sc; best = e; } }
     if (best) return { unit: best };
     if (u.assetT && u.assetT.alive) return { asset: u.assetT };
-    let ba = null, bs = 1e9;
+    let ba = null; bs = 1e9;
     for (const a of this.assets) {
       if (!a.alive) continue;
       let w = 1;
       if (pref === 'guns' && a.def.dmg) w = 0.3; else if (pref === 'structs' && !a.def.dmg) w = 0.5; else if (pref === 'loot' && a.def.produces) w = 0.25; else if (pref === 'bridge' && a.isBridge) w = 0.15;
       if (this.mode === 'abandon' && a.isBridge) w *= 0.6;
-      const sc = Math.hypot(a.x - u.x, a.z - u.z) * (0.75 + R() * 0.5) * w;
+      const sc = Math.hypot(a.x - u.x, a.z - u.z) * (0.75 + R() * 0.5) * w * (1 + 0.3 * this.engaged(a, 'A', u));
       if (sc < bs) { bs = sc; ba = a; }
     }
     u.assetT = ba;
     return ba ? { asset: ba } : null;
   }
+  /** Defenders: hunters go looking for boarders, guards hold their post until someone comes close to it. */
   pickTargetD(u) {
-    let best = null, bd = 9;
-    for (const e of this.units) if (e.team === 'A' && e.state === 'fight') { const d = Math.hypot(e.x - u.x, e.z - u.z); if (d < bd) { bd = d; best = e; } }
+    const b = u.bro; if (b && b.state === 'fight' && b.target?.unit?.state === 'fight' && Math.hypot(b.target.unit.x - u.x, b.target.unit.z - u.z) < 6) return { unit: b.target.unit };
+    let best = null, bs = 1e9;
+    for (const e of this.units) if (e.team === 'A' && e.state === 'fight') {
+      const d = Math.hypot(e.x - u.x, e.z - u.z), dp = u.post ? Math.hypot(e.x - u.post.x, e.z - u.post.z) : d;
+      if (!(u.hunt ? d < 13 : (dp < 5.5 || d < 3 || u.def.range > 1.5 && d < u.def.range))) continue;
+      const sc = d * (1 + 0.45 * this.engaged(e, 'D', u)); if (sc < bs) { bs = sc; best = e; }
+    }
     return best ? { unit: best } : null;
+  }
+  /** Where around the target this fighter stands: slots are spread round it so a group surrounds instead of stacking. */
+  slotPoint(u, e, isAsset, k = u.slot) {
+    const ang = k * Math.PI * 2 / u.slotN, melee = u.def.range <= 1.5;
+    const rad = isAsset ? e.r * 0.92 + (melee ? 0.5 : u.def.range * 0.75) : melee ? 0.78 : u.def.range * 0.78;
+    const px = e.x + Math.sin(ang) * rad, pz = e.z + Math.cos(ang) * rad, q = clampDeck(this.D, { x: px, z: pz });
+    q.off = Math.hypot(q.x - px, q.z - pz) > 0.25; return q;
+  }
+  takeSlot(u, t) {
+    const e = t.unit || t.asset, melee = u.def.range <= 1.5;
+    u.slotN = t.asset ? 8 : melee ? 6 : 10;
+    const step = Math.PI * 2 / u.slotN, base = Math.atan2(u.x - e.x, u.z - e.z), used = new Set();
+    for (const o of this.units) if (o !== u && o.team === u.team && o.state === 'fight' && o.slot != null && o.target && (o.target.unit || o.target.asset) === e && (o.def.range <= 1.5) === melee) used.add(o.slot % u.slotN);
+    let best = 0, bs = 1e9;
+    for (let k = 0; k < u.slotN; k++) { const da = Math.abs(Math.atan2(Math.sin(k * step - base), Math.cos(k * step - base))); const sc = da + (used.has(k) ? 4 : 0) + (this.slotPoint(u, e, !!t.asset, k).off ? 6 : 0); if (sc < bs) { bs = sc; best = k; } }
+    u.slot = best;
+  }
+  /** A nearby spot along the rail that is not inside one of your own deck objects. */
+  clearX(x, zf) { for (const d of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 2.6, -2.6]) { const xx = x + d, zz = zf(xx); if (!this.obsA.some(o => Math.hypot(o.x - xx, o.z - zz) < o.r + 0.34)) return xx; } return x; }
+  /** World position of a weapon's muzzle on an asset. */
+  muzzle(mesh, id) {
+    const m = MUZZLE[id], part = (m && mesh.userData.parts?.[m[0]]) || mesh; part.updateWorldMatrix(true, false);
+    vM.set(m ? m[1] : 0, m ? m[2] : 0.8, m ? m[3] : 0).applyMatrix4(part.matrixWorld); return [vM.x, vM.y, vM.z];
+  }
+  /** World position of the end of a pirate's weapon (gun muzzle, throwing hand, shoulder cannon). */
+  handPoint(u, held) {
+    const R2 = u.mesh.userData.rig;
+    if (!R2 || R2.type !== 'human') return [u.x + Math.sin(u.face) * 0.5, u.y + 0.8, u.z + Math.cos(u.face) * 0.5];
+    const part = held === 'cannon' ? R2.armR : R2.foreR; part.updateWorldMatrix(true, false);
+    if (held === 'cannon') vM.set(0, 0.06, 0.58); else if (GUN_LEN[held]) vM.set(0, -0.27 - GUN_LEN[held], 0.05); else vM.set(0, -0.17, 0.04);
+    vM.applyMatrix4(part.matrixWorld); return [vM.x, vM.y, vM.z];
   }
   stepUnit(u, dt) {
     u.cd -= dt; u.moving = false;
@@ -478,10 +546,11 @@ export class Battle {
       }
     }
     switch (u.state) {
-      case 'walk': {
-        const dx = u.dest.x - u.x, dz = u.dest.z - u.z, d = Math.hypot(dx, dz), st = u.def.speed * 1.5 * dt; u.y = this.aY(u.x);
-        u.face = Math.atan2(dx, dz); u.moving = true;
-        if (d <= st) { u.x = u.dest.x; u.z = u.dest.z; u.onArrive(); } else { u.x += dx / d * st; u.z += dz / d * st; }
+      case 'walk': {                                            // on the home deck, heading for the rail; goes round deck objects
+        const px = u.x, pz = u.z, d = Math.hypot(u.dest.x - u.x, u.dest.z - u.z); u.y = this.aY(u.x); u.moving = true;
+        if (d <= 0.14 || u.stuck > 1.2) { if (d < 0.9) { u.x = u.dest.x; u.z = u.dest.z; } u.onArrive(); break; }
+        const h = steerMove(u, u.dest.x, u.dest.z, u.def.speed * 1.5, dt, this.obsA, null, u.bias); if (h != null) u.face = h;
+        u.stuck = Math.hypot(u.x - px, u.z - pz) < u.def.speed * dt * 0.3 ? (u.stuck || 0) + dt : 0;
         break;
       }
       case 'wait': if (u.waitFor.t >= 1) u.after(); break;
@@ -496,7 +565,7 @@ export class Battle {
           u.state = 'swim'; u.swimT = 2.6; u.y = -0.2; this.splash(u.x, u.z); u.hp = Math.max(1, u.hp - u.maxHp * 0.3);
         } else if (p >= 1) {
           if (tr.line) this.root.remove(tr.line);
-          u.state = 'fight'; u.y = y1; u.think = 0; u.landT = 0;
+          u.state = 'fight'; pushOut(u, this.obsD); u.y = y1; u.think = 0; u.landT = 0;
           if (tr.hurt) { this.hurt(u, u.maxHp * tr.hurt / Math.max(this.d, 0.01)); this.puff(u.x, u.y + 0.2, u.z, '#e3b577', 5, 0.8, 0.4, 0.18); }
         }
         break;
@@ -508,24 +577,32 @@ export class Battle {
       case 'fight': {
         u.think -= dt;
         const tg = u.target, valid = tg && (tg.unit ? tg.unit.state === 'fight' : tg.asset.alive);
-        if (!valid || u.think <= 0) { u.target = u.team === 'A' ? this.pickTargetA(u) : this.pickTargetD(u); u.think = 0.5 + R() * 0.4; }
-        const t = u.target;
-        let gx, gz, reach;
-        if (t) { const e = t.unit || t.asset; gx = e.x; gz = e.z; reach = u.def.range + (t.asset ? t.asset.r : 0); }
-        else if (u.post) { gx = u.post.x; gz = u.post.z; reach = 0.3; } else break;
-        const dx = gx - u.x, dz = gz - u.z, d = Math.hypot(dx, dz);
-        if (d > reach && !(u.atk && !u.atk.done)) {            // plant the feet during the wind-up
-          const st = u.def.speed * dt; u.moving = true; u.face = Math.atan2(dx, dz);
-          u.x += dx / d * st; u.z += dz / d * st; clampDeck(this.D, u);
+        if (!valid || u.think <= 0) {
+          const nt = u.team === 'A' ? this.pickTargetA(u) : this.pickTargetD(u), was = tg && (tg.unit || tg.asset), now2 = nt && (nt.unit || nt.asset);
+          u.target = nt; u.think = 0.5 + R() * 0.4;
+          if (nt && (now2 !== was || u.slot == null || !valid)) this.takeSlot(u, nt); else if (!nt) u.slot = null;
         }
+        const t = u.target, e = t && (t.unit || t.asset), melee = u.def.range <= 1.5;
+        let gx, gz, reach = 0.3, skip = null;
+        if (e) { const g = this.slotPoint(u, e, !!t.asset); gx = g.x; gz = g.z; reach = u.def.range + (t.asset ? t.asset.r : 0.15); skip = t.asset ? t.asset.ob : null; }
+        else if (u.post) { gx = u.post.x; gz = u.post.z; } else break;
+        const dg = Math.hypot(gx - u.x, gz - u.z), winding = u.atk && !u.atk.done;
+        // close to an own side of the target (melee) or hold at range (guns); feet stay planted during a wind-up
+        if (dg > 0.22 && !winding) {
+          const h = steerMove(u, gx, gz, u.def.speed * (e ? 1 : 0.6), dt, this.obsD, skip, u.bias); clampDeck(this.D, u);
+          u.moving = true; if (h != null) u.face = h;
+        }
+        const de = e ? Math.hypot(e.x - u.x, e.z - u.z) : 9;
+        if (e && (!u.moving || de <= reach)) u.face = Math.atan2(e.x - u.x, e.z - u.z);
+        if (e && !u.moving && !melee && de > reach) u.slot = null;                                       // boxed in out of range: pick a new spot
         u.y = this.dY(u.x);
-        if (t && Math.hypot(gx - u.x, gz - u.z) <= reach + 0.2 && u.cd <= 0 && !u.atk) {
-          u.cd = u.def.rate * (0.85 + R() * 0.3); u.face = Math.atan2(dx, dz);
+        if (e && de <= reach + 0.2 && u.cd <= 0 && !u.atk) {
+          u.cd = u.def.rate * (0.85 + R() * 0.3);
           const apply = () => {
             if (this.surge && u.team === 'A') return;
             if (t.unit) this.hurt(t.unit, u.dmg); else this.assetDamage(t.asset, u.dmg * (u.def.vsAsset || 1));
           };
-          const dur = Math.min(u.atkInfo.dur, u.def.rate * 0.9), e = t.unit || t.asset;
+          const dur = Math.min(u.atkInfo.dur, u.def.rate * 0.9);
           u.atk = { t: 0, dur, at: u.atkInfo.hit * dur, done: false, fire: () => { if (u.def.range > 1.5) this.fireWeapon(u, e, apply); else { apply(); this.hitFx(u, e, !!t.asset); } } };
         }
         break;
@@ -536,10 +613,10 @@ export class Battle {
   /** A pirate's ranged attack leaving the weapon: muzzle flash, smoke and the right kind of projectile. */
   fireWeapon(u, e, apply) {
     const held = u.mesh.userData.held?.R, sc = u.mesh.scale.x, fx = Math.sin(u.face), fz = Math.cos(u.face);
-    const mx = u.x + fx * 0.6 * sc, my = u.y + 0.82 * sc, mz = u.z + fz * 0.6 * sc, d = Math.hypot(e.x - u.x, e.z - u.z), ty = e.y + 0.5;
-    if (held === 'keg') { this.shot(mx, my + 0.3, mz, e.x, ty, e.z, 0.35 + d / 12, 1.3, () => { this.explode(e.x, ty, e.z, 0.45); apply(); }, 0.1, 'keg'); return; }
-    if (held === 'lance' || held === 'harpoon') { if (held === 'harpoon') { this.flash(mx, my, mz, 0.2); sfx.shot(); } this.shot(mx, my + (held === 'lance' ? 0.3 : 0), mz, e.x, ty, e.z, Math.max(0.12, d / 17), 0.25, apply, 1, 'bolt'); return; }
-    if (held === 'cannon') { this.flash(mx, my + 0.2, mz, 0.5); this.puff(mx, my + 0.2, mz, '#dddddd', 7, 1.0, 0.9, 0.3); sfx.boom(); this.shot(mx, my + 0.2, mz, e.x, ty, e.z, Math.max(0.15, d / 16), 0.5, () => { this.explode(e.x, ty, e.z, 0.5); apply(); }, 0.13); return; }
+    const [mx, my, mz] = this.handPoint(u, held), d = Math.hypot(e.x - u.x, e.z - u.z), ty = e.y + 0.5;
+    if (held === 'keg') { this.shot(mx, my, mz, e.x, ty, e.z, 0.35 + d / 12, 1.3, () => { this.explode(e.x, ty, e.z, 0.45); apply(); }, 0.1, 'keg'); return; }
+    if (held === 'lance' || held === 'harpoon') { if (held === 'harpoon') { this.flash(mx, my, mz, 0.2); sfx.shot(); } this.shot(mx, my, mz, e.x, ty, e.z, Math.max(0.12, d / 17), 0.25, apply, 1, 'bolt'); return; }
+    if (held === 'cannon') { this.flash(mx, my, mz, 0.5); this.puff(mx, my, mz, '#dddddd', 7, 1.0, 0.9, 0.3); sfx.boom(); this.shot(mx, my, mz, e.x, ty, e.z, Math.max(0.15, d / 16), 0.5, () => { this.explode(e.x, ty, e.z, 0.5); apply(); }, 0.13); return; }
     this.flash(mx, my, mz, held === 'blunderbuss' ? 0.4 : 0.24); this.puff(mx, my, mz, '#e6e6e6', held === 'blunderbuss' ? 5 : 2, 0.5, 0.5, 0.14); sfx.shot();
     this.shot(mx, my, mz, e.x, ty, e.z, Math.max(0.06, d / 34), 0.05, apply, 0.05, 'bullet');
   }
@@ -551,7 +628,7 @@ export class Battle {
   /** How each defence fires: projectile kind, speed and arc. */
   gunFire(a, best, bd) {
     const id = a.def.id, yaw = Math.atan2(best.x - a.x, best.z - a.z), big = a.r > 1 ? 1.7 : 1, hit = () => this.hurt(best, a.def.dmg);
-    const mz = (len, h) => [a.x + Math.sin(yaw) * len * big, a.y + h * big, a.z + Math.cos(yaw) * len * big], ty = best.y + 0.45;
+    const mz = () => this.muzzle(a.mesh, id), ty = best.y + 0.45;
     const smoke = (m, n, s) => { this.flash(m[0], m[1], m[2], s); this.puff(m[0], m[1], m[2], '#e8e8e8', n, 0.7, 0.8, s * 0.7); };
     switch (id) {
       case 'cannon': case 'figurehead': { const m = mz(0.95, 0.55); smoke(m, 7, 0.45); sfx.boom(); this.shot(m[0], m[1], m[2], best.x, ty, best.z, bd / 17 + 0.1, 0.45, () => { this.puff(best.x, ty, best.z, '#ff9f1c', 3, 0.8, 0.3, 0.2); hit(); }, 0.15); break; }
@@ -570,10 +647,18 @@ export class Battle {
       a.fireT = (a.fireT ?? 9) + dt;
       if (!a.alive || !a.def.dmg) continue;
       let best = null, bd = a.def.range;
-      for (const u of this.units) if (u.team === 'A' && (u.state === 'fight' || u.state === 'transit')) { const d = Math.hypot(u.x - a.x, u.z - a.z); if (d < bd) { bd = d; best = u; } }
+      for (const u of this.units) {
+        if (u.team !== 'A') continue;
+        const boarded = u.state === 'fight' || u.state === 'transit', onDeck = !u.ally && (u.state === 'walk' || u.state === 'wait');
+        if (!boarded && !onDeck) continue;
+        const d = Math.hypot(u.x - a.x, u.z - a.z); if (d >= bd) continue;
+        if (onDeck && blocked(a.x, a.z, u.x, u.z, this.obsA, 0.25)) continue;                 // behind cover on their own deck: no shot
+        bd = d; best = u;
+      }
       a.active = best ? 1 : 0;
       if (best && a.def.range > 4) a.aim = Math.atan2(best.x - a.x, best.z - a.z);       // turrets track their target continuously
       a.cd -= dt; a.reload = 1 - Math.min(1, Math.max(0, a.cd / a.def.rate)); if (a.cd > 0) continue;
+      if (best && a.aim != null && a.def.range > 4) { const tr = a.mesh.userData.parts?.turret, cur = tr ? tr.rotation.y + a.mesh.rotation.y : a.mesh.rotation.y; if (Math.abs(Math.atan2(Math.sin(a.aim - cur), Math.cos(a.aim - cur))) > 0.22) continue; }   // wait until the barrel is on target
       if (best) { a.cd = a.def.rate * (0.8 + R() * 0.4); a.fireT = 0; this.gunFire(a, best, bd); }
       else if (a.def.range >= 9 && R() < 0.3) {                                          // nothing aboard yet: harass the raiders' ship
         a.cd = a.def.rate * 2; a.fireT = 0; const tx = this.A.wx0 + R() * (this.A.wx1 - this.A.wx0), tz = this.side * (this.ZA + (R() - 0.5) * this.A.B * 0.6);
@@ -586,7 +671,7 @@ export class Battle {
       if (!t.armed) continue;
       for (const u of this.units) if (u.team === 'A' && u.state === 'fight' && Math.hypot(u.x - t.x, u.z - t.z) < 0.9) {
         t.armed = false; t.mesh.visible = true; t.trigT = 0; this.float(t.x, t.y + 1.3, t.z, `${icon('trap')}${t.def.name}`, this.spectate ? 'good' : 'bad'); this.feed(`${icon('trap')}<b>${t.def.name}</b> sprung`, this.spectate ? 'good' : 'bad');
-        if (t.def.id === 'kegs') { this.explode(t.x, t.y + 0.4, t.z, 0.9); this.root.remove(t.mesh); }
+        if (t.def.id === 'kegs') { this.explode(t.x, t.y + 0.4, t.z, 0.9); this.dShip.remove(t.mesh); }
         else if (t.def.id === 'smoke') { this.puff(t.x, t.y + 0.6, t.z, '#c9ced6', 14, 1.6, 2.2, 0.5); sfx.splash(); } else sfx.hit();
         for (const v of this.units) if (v.team === 'A' && v.state === 'fight' && Math.hypot(v.x - t.x, v.z - t.z) < 1.7) this.hurt(v, t.def.dmg);
         break;
@@ -605,7 +690,7 @@ export class Battle {
         this.captured[i] = true;
         const mx = (z.x0 + z.x1) / 2, pole = new T.Group(); pole.position.set(mx, this.dY(mx), -this.side * (this.D.hw(mx) - 0.7));
         const p = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, 2.2, 6), mat('#6b3a1a')); p.position.y = 1.1; pole.add(p);
-        const f = new T.Mesh(new T.BoxGeometry(0.8, 0.5, 0.04), mat(this.atkColor)); f.position.set(0.42, 1.9, 0); pole.add(f); this.root.add(pole);
+        const f = new T.Mesh(new T.BoxGeometry(0.8, 0.5, 0.04), mat(this.atkColor)); f.position.set(0.42, 1.9, 0); pole.add(f); this.dShip.add(pole);
         this.float(mx, this.dY(mx) + 1.6, 0, 'Captured', (this.spectate ? 'bad' : 'good') + ' big');
         if (!this.spectate) { this.toast(`${z.name} captured`); sfx.coin(); } this.ztags[i].classList.add('done'); this.ztags[i].firstChild.innerHTML = icon('flag') + z.name;
       }
@@ -643,11 +728,25 @@ export class Battle {
     mesh.scale.setScalar(size); mesh.position.set(x0, y0, z0); this.root.add(mesh);
     this.shots.push({ mesh, x0, y0, z0, x1, y1, z1, dur, arc, hit, t: 0, kind });
   }
-  shipShot(a, hit) {
-    const x = clamp(a.x + R() * 4 - 2, this.A.wx0, this.A.wx1), z = this.railA(x);
-    this.flash(x, DECK_Y - 0.9, z, 0.5); this.puff(x, DECK_Y - 0.9, z, '#eeeeee', 6, 1.1, 0.9, 0.34); sfx.boom(); this.aRoll = (this.aRoll || 0) + 0.02;   // fired from the gun deck; the hull rocks
-    this.shot(x, DECK_Y - 0.9, z, a.x, a.y + 0.5, a.z, 0.55, 1.6, () => { this.puff(a.x, a.y + 0.6, a.z, '#ff9f1c', 4, 1.2, 0.35, 0.25); hit(); }, 0.17);
+  /** The raiding ship fires on a point: from one of its own deck guns if one bears, otherwise from a gun-deck port. */
+  shipFire(tx, ty, tz, hit) {
+    const s = this.side, guns = this.ownGuns.filter(o => Math.hypot(o.x - tx, o.z - tz) < o.def.range + 7), o = guns.length && R() < 0.75 ? guns[Math.floor(R() * guns.length)] : null;
+    this.aRoll = (this.aRoll || 0) + 0.02;                                                    // the hull rocks with the shot
+    if (o) {
+      const id = o.def.id, lob = id === 'catapult' || id === 'trebuchet', bolt = id === 'ballista' || id === 'harpoon';
+      o.aim = Math.atan2(tx - o.x, tz - o.z); o.active = 1;
+      this.later(0.28, () => { o.fireT = 0; this.later(lob ? 0.16 : 0, () => {
+        const m = this.muzzle(o.mesh, id);
+        if (lob || bolt) sfx.shot(); else { this.flash(m[0], m[1], m[2], id === 'swivel' ? 0.25 : 0.45); this.puff(m[0], m[1], m[2], '#eeeeee', id === 'swivel' ? 2 : 6, 0.9, 0.8, id === 'swivel' ? 0.16 : 0.3); sfx.boom(); }
+        this.shot(m[0], m[1], m[2], tx, ty, tz, lob ? 1.0 : bolt ? 0.4 : 0.5, lob ? 3.4 : bolt ? 0.3 : 1.1, hit, lob ? 0.17 : bolt ? 1.3 : id === 'swivel' ? 0.08 : 0.16, lob ? 'rock' : bolt ? 'bolt' : 'ball');
+      }); });
+      return;
+    }
+    const px = this.ports.reduce((b, x) => Math.abs(x - tx) < Math.abs(b - tx) ? x : b, this.ports[0] ?? 0), y = DECK_Y - 1.0, z = s * (this.ZA - this.A.hwHull(px) * 1.04);
+    this.flash(px, y, z, 0.5); this.puff(px, y, z, '#eeeeee', 6, 1.1, 0.9, 0.34); sfx.boom();
+    this.shot(px, y, z, tx, ty, tz, 0.55, 1.5, hit, 0.17);
   }
+  shipShot(a, hit) { this.shipFire(a.x, a.y + 0.5, a.z, () => { this.puff(a.x, a.y + 0.6, a.z, '#ff9f1c', 4, 1.2, 0.35, 0.25); hit(); }); }
   coinFly(a, n = 1) {
     v3.set(a.x, a.y + 0.8, a.z).project(this.camera);
     const sx = (v3.x + 1) / 2 * innerWidth, sy = (1 - v3.y) / 2 * innerHeight, tr = this.el.objv.getBoundingClientRect();
@@ -681,8 +780,9 @@ export class Battle {
     for (const a of this.assets) if (a.alive) test({ a }, a.x, a.y + 0.6, a.z);
     for (const u of this.units) if (u.state !== 'dead' && u.state !== 'reserve') test({ u }, u.x, u.y + 0.6, u.z);
     if (!best) return hideTip();
-    if (best.a) showTip(assetTip(best.a.def, { tier: best.a.tier, hp: best.a.hp / best.a.maxHp }), e.clientX, e.clientY, this.spectate ? '' : 'foe');
-    else showTip(pirateTip(best.u.def, { lvl: best.u.tier + 1, hp: Math.max(0, best.u.hp / best.u.maxHp), note: best.u.foe ? 'Enemy' : best.u.ally ? 'Ally' : 'Your crew' }), e.clientX, e.clientY, best.u.foe ? 'foe' : '');
+    const at = (x, y, z, up) => { v3.set(x, y, z).project(this.camera); return [(v3.x + 1) / 2 * W, (1 - v3.y) / 2 * H - up]; };
+    if (best.a) { const a = best.a, q = at(a.x, a.y + (a.isBridge ? 3.0 : 1.55), a.z, 24); showTip(assetTip(a.def, { tier: a.tier }), q[0], q[1], this.spectate ? '' : 'foe'); }
+    else { const u = best.u, q = at(u.x, u.y + 1.3 * u.mesh.scale.x, u.z, 22); showTip(pirateTip(u.def, { lvl: u.tier + 1, note: u.foe ? 'Enemy' : u.ally ? 'Ally' : 'Your crew' }), q[0], q[1], u.foe ? 'foe' : ''); }
   }
 
 
@@ -697,8 +797,12 @@ export class Battle {
     if (this.phase === 'approach') { this.apT += dt; if (this.spectate && this.apT > 1.4) this.chooseSide(R() < 0.5 ? 1 : -1); return; }
     if (this.phase === 'intro') {
       this.intro -= dt;
-      const p = 1 - Math.max(0, this.intro) / 3.6, e = 1 - Math.pow(1 - p, 3), sm = p * p * (3 - 2 * p);
-      this.aShip.position.x = this.startX * (1 - e); this.aShip.position.z = this.side * this.ZA * sm; this.aShip.rotation.y = -this.side * 0.3 * Math.sin(Math.PI * p);
+      const es = (q) => { q = Math.min(1, Math.max(0, q)); return q * q * (3 - 2 * q); };
+      const path = (q) => [this.startX * (1 - es((q - 0.16) / 0.84)), this.side * this.ZA * es(q / 0.46)];   // sideways clear of her stern, then forward
+      const p = 1 - Math.max(0, this.intro) / 4.8, [px, pz] = path(p), [nx, nz] = path(Math.min(1, p + 0.02));
+      this.aShip.position.x = px; this.aShip.position.z = pz;
+      const yaw = (nx - px) + Math.abs(nz - pz) > 1e-4 ? -Math.atan2(nz - pz, Math.max(1e-3, nx - px)) * 0.8 * (1 - es((p - 0.82) / 0.18)) : 0;      // the bow follows the turn
+      let dy = yaw - this.aShip.rotation.y; this.aShip.rotation.y += dy * Math.min(1, dt * 4);
       if (this.intro <= 0) {
         this.phase = 'fight'; this.aShip.position.set(0, 0, this.side * this.ZA); this.aShip.rotation.y = 0; this.el.bottom.style.display = '';
         if (!this.spectate) this.sel = this.hand[0];
@@ -739,7 +843,7 @@ export class Battle {
   applyCam(dt, snap) {
     let p;
     if (this.phase === 'approach') p = [this.startX - this.LM * (this.portrait ? 1.5 : 0.8), this.LM * (this.portrait ? 2.6 : 1.35), 0, this.startX * 0.32, 0, 0];
-    else if (this.phase === 'intro') { const z = this.side * this.ZA / 2; p = [-(this.D.L / 2 + 11), 5.6, z, this.D.L * 0.3, 3.6, z]; }
+    else if (this.phase === 'intro') { const z = this.side * this.ZA / 2; p = [this.startX - this.A.L * 0.5 - 7, 7 + this.LM * 0.14, z, this.D.L * 0.25, 2.4, z]; }
     else if (this.follow && this.follow.state !== 'dead') {
       const u = this.follow; let da = u.face - this.fAng; da = Math.atan2(Math.sin(da), Math.cos(da)); this.fAng += da * Math.min(1, dt * 2.5);
       const sx = Math.sin(this.fAng), sz = Math.cos(this.fAng);
@@ -753,7 +857,13 @@ export class Battle {
     if (this.shakeT > 0) { this.shakeT -= dt; const q = this.shakeT * 1.1; this.camera.position.x += (R() - 0.5) * q; this.camera.position.y += (R() - 0.5) * q; this.camera.position.z += (R() - 0.5) * q; }
   }
   render(dt) {
-    const now = performance.now() / 1000, adt = Math.min(dt, 0.1) * this.speed;
+    const now = performance.now() / 1000, adt = Math.min(dt, 0.1) * this.speed, sZA = this.side * this.ZA;
+    // both ships heave, roll and pitch on the swell (out of phase with each other)
+    const under = this.phase === 'intro' ? 1.6 : 1;
+    this.dShip.position.y = Math.sin(now * 0.9) * 0.1; this.dShip.rotation.x = Math.sin(now * 0.62) * 0.02; this.dShip.rotation.z = Math.sin(now * 0.5 + 1) * 0.008; this.dShip.updateMatrix();
+    this.aRoll = (this.aRoll || 0) * Math.max(0, 1 - adt * 5);
+    this.aShip.position.y = Math.sin(now * 0.9 + 2.1) * 0.1 * under; this.aShip.rotation.x = Math.sin(now * 0.62 + 1.7) * 0.02 * under + this.aRoll * this.side; this.aShip.rotation.z = Math.sin(now * 0.55 + 0.4) * 0.009 * under; this.aShip.updateMatrix();
+    for (const o of this.own) animateAsset(o.mesh, o.def.id, o, now, adt);
     for (const u of this.units) {
       const m = u.mesh;
       const a = u.anim, sc = m.scale.x;
@@ -771,7 +881,15 @@ export class Battle {
         else act = this.cheer === u.team && (this.phase === 'over' || this.phase === 'assess') ? 'cheer' : 'guard';
       }
       a.act = act; a.moving = u.moving;
-      m.position.set(u.x, u.state === 'swim' ? -0.3 + Math.sin(now * 6) * 0.06 : u.state === 'dead' && u.deadT > 2.0 ? u.y - (u.deadT - 2.0) * 0.9 : u.y, u.z);
+      const yy = u.state === 'dead' && u.deadT > 2.0 ? u.y - (u.deadT - 2.0) * 0.9 : u.y;
+      if (u.state === 'swim') m.position.set(u.x, -0.3 + Math.sin(now * 6) * 0.06, u.z);
+      else if (u.ally && u.state === 'reserve') m.position.set(u.x, yy, u.z);
+      else {                                                      // stand on whichever deck they are on; blend while crossing
+        const w = u.state === 'transit' ? Math.min(1, u.tr.t) : (u.state === 'fight' || u.state === 'dead') ? 1 : 0;
+        vD.set(u.x, yy, u.z).applyMatrix4(this.dShip.matrix);
+        if (w < 1) { if (u.ally) vA.set(u.x, yy, u.z); else vA.set(u.x, yy, u.z - sZA).applyMatrix4(this.aShip.matrix); vD.lerpVectors(vA, vD, w); }
+        m.position.copy(vD);
+      }
       let dr = u.face - m.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); m.rotation.y += dr * Math.min(1, adt * 11);
       animatePirate(m, a, adt);
     }
@@ -779,9 +897,7 @@ export class Battle {
     for (const t of this.traps) if (t.mesh.visible && t.mesh.parent) animateAsset(t.mesh, t.def.id, t, now, adt);
     this.dShip.userData.masts.forEach((mm, i) => { if (mm !== this.fallingMast) mm.rotation.z = Math.sin(now * 0.8 + i) * 0.008; });
     if (this.phase === 'intro' && R() < 0.5) { const sx = this.aShip.position.x - this.A.L / 2, sz = this.aShip.position.z; this.puff(sx, 0.15, sz + (R() - 0.5) * 2, '#e8fbff', 1, 0.5, 0.9, 0.22); this.puff(sx + this.A.L, 0.2, sz + (R() - 0.5) * 3, '#e8fbff', 1, 0.7, 0.6, 0.18); }
-    this.aRoll = (this.aRoll || 0) * Math.max(0, 1 - adt * 5);
     if (this.allyBoat) this.allyBoat.position.y = -0.3 + Math.sin(now * 1.4) * 0.12;
-    this.aShip.position.y = Math.sin(now * 0.9) * 0.05; this.aShip.rotation.x = Math.sin(now * 0.7) * 0.012 + this.aRoll * this.side;
     // placement zones glow while a card is in hand
     if (this.ownMesh) {
       const on = this.phase === 'fight' && !this.spectate && this.sel && this.sel.n > 0, bs = on && this.sel.key === 'broadside', op = 0.2 + Math.sin(now * 5) * 0.08;

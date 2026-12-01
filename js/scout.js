@@ -29,11 +29,13 @@ export class Scout {
   update(dt) {
     const t = performance.now() / 1000;
     for (const c of this.crew || []) { c.a.t += dt; animatePirate(c.p, c.a, dt); }
-    this.mine.position.y = Math.sin(t * 0.9) * 0.08; this.mine.rotation.x = Math.sin(t * 0.7) * 0.015;
+    this.mine.position.y = Math.sin(t * 0.9) * 0.1; this.mine.rotation.x = Math.sin(t * 0.7) * 0.02; this.mine.rotation.z = Math.sin(t * 0.55 + 1) * 0.012;
     if (this.rival) {
       const g = this.rival; g.userData.in = Math.min(1, g.userData.in + dt / 1.1);
       const e = 1 - Math.pow(1 - g.userData.in, 3);
-      g.position.set(this.home.x - 70 * (1 - e), Math.sin(t * 0.8 + 2) * 0.15, this.home.z); g.rotation.z = Math.sin(t * 0.6) * 0.02;
+      const drift = Math.sin(t * 0.11) * 5, yaw = g.rotation.y;                                   // sailing slowly along her heading
+      g.position.set(this.home.x - 70 * (1 - e) + Math.cos(yaw) * drift, Math.sin(t * 0.8 + 2) * 0.16, this.home.z - Math.sin(yaw) * drift);
+      g.rotation.z = Math.sin(t * 0.9 + 0.5) * 0.022; g.rotation.x = Math.sin(t * 0.62) * 0.03;
     }
     for (let i = this.leaving.length - 1; i >= 0; i--) { const l = this.leaving[i]; l.t += dt; l.g.position.x += dt * (20 + l.t * 90); if (l.t > 1.2) { this.root.remove(l.g); this.leaving.splice(i, 1); } }
     // over the shoulders of your lookouts, your own deck in the foreground

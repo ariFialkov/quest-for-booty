@@ -82,6 +82,7 @@ All three are tuned to ~95% return to player in `HOUSE` (`js/data.js`).
 | `js/icons.js` | Custom SVG icon set (the game uses no emoji) |
 | `js/tutorial.js` | First-run guided tour: points at real controls and advances on real actions |
 | `js/tip.js` | Hover info cards for assets and crew |
+| `js/nav.js` | Steering round deck objects, collision push-out and line-of-fire cover checks |
 | `js/thumbs.js` | Portraits rendered from the 3D models for shop, crew and battle cards |
 | `js/models.js` | Sea, sky and islands |
 | `js/harbor.js`, `js/scout.js`, `js/main.js` | Harbour and scouting scenes, menus, screen flow |

@@ -24,6 +24,7 @@ const STYLE = {
   crab:      { species: 'crab' },
   croc:      { species: 'croc', shirt: '#f8f9fa', coat: '#f8f9fa', pants: '#52b788', hat: 'none', R: 'none', L: 'bag', scale: 1.08 },
   bros:      { shirt: '#343a40', pants: '#1b1b1f', hat: 'bandana', hatColor: '#ffc93c', bald: true, bulk: 1.35, sleeveless: true, R: 'knuckles', L: 'dagger', tattoo: true, scale: 1.18 },
+  bros2:     { shirt: '#5c2a2a', pants: '#1b1b1f', hat: 'bandana', hatColor: '#e63946', beard: '#3a2a1c', bulk: 1.3, sleeveless: true, R: 'dagger', L: 'knuckles', scale: 1.12 },
   mcgear:    { shirt: '#f8f5ec', coat: '#fb8500', pants: '#023047', hat: 'tricorn', hatColor: '#023047', hair: '#c1662f', beard: '#c1662f', R: 'pistol', L: 'pistol', bandolier: true },
   cook:      { shirt: '#f8f9fa', apron: '#f8f9fa', pants: '#495057', hat: 'chef', hatColor: '#ffffff', moustache: '#1b1b1f', bulk: 1.25, R: 'cleaver', L: 'pan' },
   clash:     { shirt: '#f8f5ec', coat: '#14213d', pants: '#f8f5ec', hat: 'captain', hatColor: '#14213d', beard: '#1b1b1f', R: 'cutlass', L: 'pistol', epaulettes: true, sash: true, scale: 1.2 },
@@ -203,8 +204,8 @@ function parrot(team) {
 }
 
 /** look is PIRATE[id].look (carries the id); team is the sash colour that marks whose side they are on. */
-export function makePirate(look = {}, team = '#ffffff') {
-  const S = STYLE[look.id] || { shirt: look.body, pants: '#3b4a6b', hat: look.hat || 'bandana', hatColor: look.hatColor, R: 'cutlass', scale: look.scale };
+export function makePirate(look = {}, team = '#ffffff', variant = 0) {
+  const S = (variant && STYLE[look.id + '2']) || STYLE[look.id] || { shirt: look.body, pants: '#3b4a6b', hat: look.hat || 'bandana', hatColor: look.hatColor, R: 'cutlass', scale: look.scale };
   if (S.species === 'crab') return crab(team);
   if (S.species === 'parrot') return parrot(team);
   return human(S, team);

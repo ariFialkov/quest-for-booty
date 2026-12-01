@@ -65,8 +65,8 @@ const M = {
     b.strut([0, 2.6, 0], [0, 3.5, 0], 0.035, 0.03, WD, 5); x.flag = subAt(0, 3.05, 0, g => g.quad([0, 0.4, 0], [-0.7, 0.25, 0], [-0.7, 0.19, 0], [0, 0, 0], pal.flag || RED));
     b.box(1.07, 1.85, 0, 0.1, 0.3, 0.24, IR); b.box(1.07, 1.85, 0, 0.12, 0.2, 0.16, GL);                                       // lantern
     // helm
-    b.box(1.55, 0.3, 0, 0.14, 0.6, 0.2, WD); b.box(1.55, 0.08, 0, 0.5, 0.06, 0.5, WD);
-    x.wheel = subAt(1.66, 0.75, 0, g => { wheel(g, 0, 0, 0, 0.42, WD, 8); for (let i = 0; i < 8; i++) { const a = i / 8 * 2 * PI; g.strut([0, Math.cos(a) * 0.42, Math.sin(a) * 0.42], [0, Math.cos(a) * 0.54, Math.sin(a) * 0.54], 0.03, 0.035, WL, 4); } });
+    b.box(2.02, 0.3, 0, 0.14, 0.6, 0.2, WD); b.box(2.02, 0.08, 0, 0.5, 0.06, 0.5, WD);
+    x.wheel = subAt(2.13, 0.75, 0, g => { wheel(g, 0, 0, 0, 0.42, WD, 8); for (let i = 0; i < 8; i++) { const a = i / 8 * 2 * PI; g.strut([0, Math.cos(a) * 0.42, Math.sin(a) * 0.42], [0, Math.cos(a) * 0.54, Math.sin(a) * 0.54], 0.03, 0.035, WL, 4); } });
   },
   mastbase(b, pal) { b.disc(0, 0.28, 0, 0.5, 0.56, pal.trim, 10); b.disc(0, 0.58, 0, 0.55, 0.1, IR, 10); b.disc(0, 0.06, 0, 0.6, 0.12, WD, 10); for (let i = 0; i < 6; i++) { const a = i / 6 * 2 * PI; b.strut([Math.cos(a) * 0.52, 0.2, Math.sin(a) * 0.52], [Math.cos(a) * 0.52, 0.75, Math.sin(a) * 0.52], 0.03, 0.03, WD, 4); } },
   chest(b) { b.box(0, 0.22, 0, 0.8, 0.44, 0.55, WD); b.strut([-0.4, 0.44, 0], [0.4, 0.44, 0], 0.28, 0.28, W, 8); for (const x of [-0.3, 0.3]) b.box(x, 0.3, 0, 0.08, 0.62, 0.58, BR); b.box(0, 0.36, 0.28, 0.14, 0.16, 0.04, BR); b.ball(0.1, 0.75, 0, 0.1, 0.1, 0.1, '#5ad1ff', 6, 4); b.ball(-0.15, 0.72, 0.1, 0.08, 0.08, 0.08, GL, 6, 4); },

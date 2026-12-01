@@ -64,7 +64,7 @@ function finalize(s) {
     for (let cz = -8; cz < 8; cz++) {
       if (Math.max(Math.abs(cz), Math.abs(cz + 1)) > lim) continue;
       const z = cz + 0.5;
-      const res = (Math.abs(x - s.bridge.x) < 1.9 && Math.abs(z) < 2) || s.mastPos.some(m => Math.abs(m.x - x) < 0.1 && Math.abs(z) < 1) ||
+      const res = (x - s.bridge.x > -1.9 && x - s.bridge.x < 2.9 && Math.abs(z) < 2) || s.mastPos.some(m => Math.abs(m.x - x) < 0.1 && Math.abs(z) < 1) ||
         (Math.abs(s.hatch.x - x) < 0.1 && Math.abs(z) < 1) || (s.capstan && Math.abs(s.capstan.x - x) < 0.1 && Math.abs(z) < 1);
       s.cells.set(cx + ',' + cz, { cx, cz, x, z, y: DECK_Y + s.deckH(x), area, res, edge: Math.max(Math.abs(cz), Math.abs(cz + 1)) + 1 > lim });
     }
@@ -281,6 +281,16 @@ export function dressShip(pal, tier, layout, { traps = true, furled = false } = 
   ship.userData.assetMeshes = meshes;
   return ship;
 }
+/** Round colliders for a ship's fixed fittings (bridge, helm, masts, capstan), in ship-local coordinates. */
+export function fixedObstacles(s) {
+  const k = Math.min(1.25, 0.8 + s.B * 0.045), o = [];
+  for (const z of [-0.78, 0.78]) o.push({ x: s.bridge.x, z: z * k, r: 1.05 * k });
+  o.push({ x: s.bridge.x + 2.1 * k, z: 0, r: 0.3 });
+  for (const m of s.mastPos) o.push({ x: m.x, z: 0, r: 0.34 });
+  if (s.capstan) o.push({ x: s.capstan.x, z: 0, r: 0.4 });
+  return o;
+}
+export const bridgeScale = (s) => Math.min(1.25, 0.8 + s.B * 0.045);
 export const faceOut = (z) => z > 0.6 ? 0 : z < -0.6 ? Math.PI : Math.PI / 2;
 /** Flat overlay of deck cells (placement grid, capture zones). */
 export function cellsMesh(cells, hex, opacity = 0.3, inset = 0.05) {

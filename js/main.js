@@ -147,7 +147,7 @@ function startRaid(rival, st) {
   const ally = Math.random() < 0.6 ? { name: 'Cap\'n ' + CAPTAIN_NAMES[Math.floor(Math.random() * CAPTAIN_NAMES.length)], palette: PALETTES[Math.floor(Math.random() * PALETTES.length)],
     crew: Array.from({ length: 3 + Math.floor(Math.random() * 3) }, () => ({ type: ['bo', 'ivan', 'jack'][Math.floor(Math.random() * 3)], tier: 0 })) } : null;
   startBattle({ outcome, wager: st.wager, ally,
-    attacker: { name: 'You', palette: PLAYER_PALETTE, level: St.shipLevel(), crew: St.raidParty() },
+    attacker: { name: 'You', palette: PLAYER_PALETTE, level: St.shipLevel(), crew: St.raidParty(), layout: St.built() },
     defender: { name: rival.name, palette: rival.palette, level: rival.level, layout: rival.layout } });
 }
 function startBattle(cfg) {
@@ -207,7 +207,7 @@ function reportsSheet() {
         <div class="row"><button class="btn plain" id="skip">${icon('skip')}Result</button><button class="btn red" id="watch">${icon('eye')}Watch</button></div>`, (e2) => {
         $('#skip', e2).onclick = () => { closeSheet(); const r = St.settleRound(); renderTop(); resultSheet(r); };
         $('#watch', e2).onclick = () => startBattle({ outcome, wager: stake, spectate: true,
-          attacker: { name: m.rival.name, palette: m.rival.palette, level: m.rival.level, crew: m.rival.crew },
+          attacker: { name: m.rival.name, palette: m.rival.palette, level: m.rival.level, crew: m.rival.crew, layout: m.rival.layout },
           defender: { name: 'You', palette: PLAYER_PALETTE, level: St.shipLevel(), layout: St.built(), crew: St.raidParty(), crewCount: Math.min(defenderSlots(St.shipLevel()), Math.max(3, St.crewCount())) } });
       }, { noClose: true });
     });
