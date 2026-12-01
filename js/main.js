@@ -144,7 +144,7 @@ function showScout() {
           <span class="chip gold">${icon('gold')}<b>${fmt(St.S.gold)}</b></span></div>
         <div class="s-bottom">
           <div class="s-panel panel">
-            <div class="seg" id="mode"><button data-v="abandon" class="${st.mode === 'abandon' ? 'on' : ''}">${icon('skull')}Abandon Ship</button><button data-v="pillage" class="${st.mode === 'pillage' ? 'on' : ''}">${icon('gold')}Pillage</button></div>
+            <div class="seg" id="mode"><button data-v="abandon" class="${st.mode === 'abandon' ? 'on' : ''}">${icon('skull')}Destroy</button><button data-v="pillage" class="${st.mode === 'pillage' ? 'on' : ''}">${icon('gold')}Pillage</button></div>
             <p class="s-rule">${st.mode === 'abandon' ? 'Destroy the bridge before time runs out. All or nothing.' : 'Paid for every asset you wreck. Half the ship breaks even.'}</p>
             <div class="s-wager"><input type="range" id="wr" min="${HOUSE.minWager}" max="${max}" step="5" value="${w}"><b class="w-val">${icon('gold')}<i style="font-style:normal">${w}</i></b></div>
             <div class="payline">${st.mode === 'abandon' ? `<span class="w">Win ${icon('gold')}${winPay}</span><span class="l">Lose ${icon('gold')}${w}</span>` : `<span class="w">Up to ${icon('gold')}${w * 2}</span><span class="l">Stake ${icon('gold')}${w}</span>`}</div>
@@ -296,14 +296,14 @@ function helpSheet() {
   openSheet('Help', 'help', `
     <div class="row" style="margin-top:0"><button class="btn" id="h-tut">${icon('parrot')}Tutorial</button><button class="btn plain" id="h-reset">${icon('x')}Reset save</button></div>
     <h3>Modes</h3>
-    <ul class="rules"><li>${icon('skull')}<span><b>Abandon Ship</b> · destroy the bridge in ${HOUSE.abandonSeconds}s. Win pays stake x ${(2 - HOUSE.fee).toFixed(2)}.</span></li>
+    <ul class="rules"><li>${icon('skull')}<span><b>Destroy</b> · destroy the bridge in ${HOUSE.abandonSeconds}s. Win pays stake x ${(2 - HOUSE.fee).toFixed(2)}.</span></li>
     <li>${icon('gold')}<span><b>Pillage</b> · paid 2 x stake x share plundered. Half the ship breaks even.</span></li>
     <li>${icon('scroll')}<span><b>Raids</b> · see the rival's stake, then insure, pass or double before the replay.</span></li></ul>
     <h3>Fair play</h3>
     <div class="fair"><ul class="rules">
       <li>${icon('star')}<span><b>Every result is a random draw</b>, made when you place the stake. Your moves in battle do not change the payout.</span></li>
       <li>${icon('crew')}<span><b>Rivals and allies are computer-controlled.</b></span></li>
-      <li>${icon('trophy')}<span>Abandon Ship: win ${pc(HOUSE.abandonWinProb)}, return ${pc(r.abandon)} · Pillage: return ${pc(r.pillage)} · Raids: win ${pc(HOUSE.defendWinProb)}, return ${pc(r.defense)}</span></li>
+      <li>${icon('trophy')}<span>Destroy: win ${pc(HOUSE.abandonWinProb)}, return ${pc(r.abandon)} · Pillage: return ${pc(r.pillage)} · Raids: win ${pc(HOUSE.defendWinProb)}, return ${pc(r.defense)}</span></li>
       <li>${icon('gold')}<span>Gold here is play money.</span></li></ul></div>
     <p class="sub" style="margin-top:10px">${St.S.stats.raids} rounds · staked ${fmt(St.S.stats.wagered)} · paid ${fmt(St.S.stats.paid)}</p>`,
   (el) => {

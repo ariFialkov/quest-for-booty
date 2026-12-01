@@ -60,7 +60,7 @@ The tutorial says the result is a random draw at the wager step, and **Help → 
 
 | Mode | Rule | Payout |
 | --- | --- | --- |
-| Abandon Ship | Destroy the captain's bridge in time | wager × 1.95 on a win (48.7%) |
+| Destroy (internally `abandon`) | Destroy the captain's bridge in time | wager × 1.95 on a win (48.7%) |
 | Pillage | Each asset is a share of the ship | wager × 2 × share plundered |
 | Defence | Pass / Double down / Insurance, then watch the replay | stake × 1.95 if your ship holds |
 

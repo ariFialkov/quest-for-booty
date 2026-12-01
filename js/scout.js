@@ -6,6 +6,8 @@ import { dressShip, shipSpec } from './ships.js';
 import * as St from './state.js';
 import { animatePirate } from './anim.js';
 
+const IN_X = 14, IN_Z = 80;      // where a new rival starts, relative to her station: a little astern and well out to port
+
 export class Scout {
   constructor(world, camera) {
     Object.assign(this, { world, camera });
@@ -27,7 +29,7 @@ export class Scout {
     this.rs = shipSpec(r.level);
     const g = dressShip(r.palette, r.level, r.layout, { traps: false, sails: 'set' });      // traps stay hidden from the spyglass
     this.home.set(this.lx + 24 + this.rs.L * 0.9, 0, -(this.portrait ? 5 : 10) - this.rs.L * 0.22);
-    g.userData.in = 0; g.position.copy(this.home); g.position.x += 90;
+    g.userData.in = 0; g.position.copy(this.home); g.position.x -= IN_X; g.position.z -= IN_Z;      // she closes in from off to port (screen left), bow first
     this.root.add(g); this.rival = g;
   }
   update(dt) {
@@ -35,16 +37,16 @@ export class Scout {
     for (const c of this.crew) { c.a.t += dt; animatePirate(c.p, c.a, dt); }
     w.ride(this.mine, s.L, s.B, 1); w.wake(this.mine, s.L, s.B, dt);
     if (this.rival) {                                   // she runs ahead; we hold station on her quarter
-      const g = this.rival; g.userData.in = Math.min(1, g.userData.in + dt / 2.2);
-      const e = 1 - Math.pow(1 - g.userData.in, 3);
-      g.rotation.y = Math.sin(t * 0.21) * 0.07;
-      g.position.x = this.home.x + 90 * (1 - e) + Math.sin(t * 0.13) * 2.5; g.position.z = this.home.z + Math.sin(t * 0.09 + 1) * 1.6;
+      const g = this.rival; g.userData.in = Math.min(1, g.userData.in + dt / 3);
+      const q = g.userData.in, e = q * q * (3 - 2 * q), slew = 6 * q * (1 - q);         // smooth slide across; she angles in while crossing and straightens up on station
+      g.rotation.y = Math.sin(t * 0.21) * 0.07 * e - slew * 0.3;
+      g.position.x = this.home.x - IN_X * (1 - e) + Math.sin(t * 0.13) * 2.5 * e; g.position.z = this.home.z - IN_Z * (1 - e) + Math.sin(t * 0.09 + 1) * 1.6 * e;
       w.ride(g, this.rs.L, this.rs.B, 1); w.wake(g, this.rs.L, this.rs.B, dt);
     }
-    for (let i = this.leaving.length - 1; i >= 0; i--) {          // the one we passed up bears away and pulls ahead
-      const l = this.leaving[i]; l.t += dt; l.g.rotation.y += dt * 0.22; l.g.position.x += dt * (8 + l.t * 22); l.g.position.z -= dt * (5 + l.t * 16);
+    for (let i = this.leaving.length - 1; i >= 0; i--) {          // the one we passed up piles on sail and runs straight on ahead
+      const l = this.leaving[i]; l.t += dt; l.g.rotation.y *= Math.max(0, 1 - dt * 2); l.g.position.x += dt * (10 + l.t * 26);
       w.ride(l.g, l.s.L, l.s.B, 1); w.wake(l.g, l.s.L, l.s.B, dt, 8);
-      if (l.t > 3.2) { this.root.remove(l.g); this.leaving.splice(i, 1); }
+      if (l.t > 4.2) { this.root.remove(l.g); this.leaving.splice(i, 1); }
     }
     this.camera.position.set(this.lx - 0.8 + Math.sin(t * 0.3) * 0.15, this.mine.position.y + this.ly + 3.1, -0.7);
     this.camera.lookAt(this.home.x - this.rs.L * 0.2, 2.2, this.home.z);

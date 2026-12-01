@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION on every deploy.
-const VERSION = 'qfb-v13';
+const VERSION = 'qfb-v14';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/ui.css',
   'js/main.js', 'js/data.js', 'js/state.js', 'js/outcome.js', 'js/models.js', 'js/battle.js', 'js/harbor.js', 'js/scout.js', 'js/ships.js', 'js/build.js', 'js/assets3d.js', 'js/pirates3d.js', 'js/thumbs.js', 'js/anim.js', 'js/icons.js', 'js/tip.js', 'js/tutorial.js', 'js/nav.js', 'js/logo.js', 'js/orbit.js', 'js/sfx.js',
   'vendor/three.module.min.js', 'fonts/fredoka-latin-500-normal.woff2', 'fonts/fredoka-latin-700-normal.woff2', 'fonts/pirata-one-latin-400-normal.woff2', 'fonts/rum-raisin-latin-400-normal.woff2',
