@@ -26,6 +26,9 @@ const v3 = new T.Vector3(), ray = new T.Raycaster(), ndc = new T.Vector2();
 const MUZZLE = { swivel: ['barrel', 0, 0, 0.74], cannon: ['barrel', 0, 0, 0.9], figurehead: ['barrel', 0, 0, 0.55], ballista: ['turret', 0, 0.14, 0.98], harpoon: ['turret', 0, 0.02, 1.18], catapult: ['arm', 0, 0.06, -0.93], trebuchet: ['arm', 0, -0.44, -0.68], oilhose: ['nozzle', 0, 0.12, 0.26] };
 const GUN_LEN = { pistol: 0.22, musket: 0.72, blunderbuss: 0.4, harpoon: 0.5, scope: 0.3 };
 const vA = new T.Vector3(), vD = new T.Vector3(), vM = new T.Vector3();
+const COLS = {}, col = (h) => COLS[h] || (COLS[h] = new T.Color(h));
+const RING = new T.RingGeometry(0.78, 1, 28).rotateX(-Math.PI / 2), PLANK = new T.BoxGeometry(1.1, 0.1, 0.26), TRACER = new T.MeshBasicMaterial({ color: '#ffe9a0', transparent: true, blending: T.AdditiveBlending, depthWrite: false });
+const es = (q) => { q = Math.min(1, Math.max(0, q)); return q * q * (3 - 2 * q); };
 const SPH = new T.SphereGeometry(1, 8, 6), BALL = new T.MeshBasicMaterial({ color: '#1b1b1f' });
 const CHIP = new T.BoxGeometry(0.16, 0.04, 0.07), BOLT = new T.BoxGeometry(0.05, 0.05, 0.9), WOODM = new T.MeshBasicMaterial({ color: '#7a5230' }), BULLET = new T.MeshBasicMaterial({ color: '#fff3b0' }), ROCK = new T.MeshBasicMaterial({ color: '#6b6f76' }), GLOB = new T.MeshBasicMaterial({ color: '#b8a13c' });
 
@@ -35,7 +38,7 @@ export class Battle {
     const o = cfg.outcome;
     this.mode = o.mode; this.f = o.f; this.side = 1; this.spectate = !!cfg.spectate;
     this.t = 0; this.speed = cfg.speed || 1; this.k = 1; this.d = 1; this.apT = 0;
-    this.phase = 'approach'; this.units = []; this.assets = []; this.traps = []; this.shots = []; this.parts = [];
+    this.phase = 'approach'; this.units = []; this.assets = []; this.traps = []; this.shots = []; this.parts = []; this.smolder = [];
     this.lastPlace = 0; this.sel = null; this.drag = null; this.follow = null; this.fAng = 0;
     this.autoCd = 4; this.pendingBall = false; this.surge = false; this.coinCd = 0; this.capT = [0, 0, 0]; this.captured = [false, false, false];
     this.portrait = innerWidth < innerHeight;
@@ -332,7 +335,8 @@ export class Battle {
     this.float(a.x, a.y + 1.4, a.z, this.mode === 'pillage' && !mine ? `${icon('gold')}+${Math.max(1, Math.round(a.value * 2 * this.cfg.wager))}` : 'Destroyed', (mine ? 'bad' : 'gold') + ' big'); this.feed(`${icon('bomb')}<b>${a.name}</b> destroyed`, mine ? 'bad' : 'good');
     this.dShip.remove(a.mesh); if (a.ob) a.ob.dead = true;
     const rub = makeRubble(); rub.position.set(a.x, a.y, a.z); if (a.isBridge) rub.scale.setScalar(2.4); this.dShip.add(rub);
-    this.explode(a.x, a.y + 0.6, a.z, a.isBridge ? 2.2 : 1);
+    this.explode(a.x, a.y + 0.6, a.z, a.isBridge ? 2.4 : 1.1); this.smolder.push({ x: a.x, y: a.y, z: a.z, t: a.isBridge ? 30 : 9, s: a.isBridge ? 1.8 : 0.9 });
+    if (a.isBridge) for (let i = 0; i < 3; i++) this.later(0.15 + i * 0.18, () => this.explode(a.x + (R() - 0.5) * 2.4, a.y + 0.5 + R() * 1.4, a.z + (R() - 0.5) * 2.4, 1.2));
     if (a === this.mastA && this.dShip.userData.masts[0]) this.fallingMast = this.dShip.userData.masts[0];
     if (this.mode === 'pillage' && !this.spectate) this.coinFly(a, 4);
   }
@@ -379,7 +383,62 @@ export class Battle {
       const win = kind === 'win';
       const msg = this.spectate ? (win ? 'Your bridge has fallen!' : 'Your ship held!') :
         win ? (this.mode === 'pillage' ? 'Ship plundered clean!' : 'Bridge destroyed!') : 'Time\'s up  -  back to the ship!';
-      this.finish(2.4, msg);
+      this.finish(win ? 7.6 : 2.4, msg);
+      if (win) this.startSink();
+    }
+  }
+  /** She's finished: the crew get clear while she burns, blows apart and goes under. */
+  startSink() {
+    const s = this.side, mine = [], D = this.D;
+    this.sink = { t: 0, next: 0.2, fa: 0, sp: 0, fires: Array.from({ length: 8 }, () => [(R() - 0.5) * D.L * 0.8, DECK_Y + 0.3 + R() * 1.6, (R() - 0.5) * D.B * 0.55]) };
+    this.smolder.length = 0; this.el.tags.style.display = 'none'; this.el.bottom.style.display = 'none';
+    for (const p of this.planks) p.mesh.visible = false;
+    for (const u of this.units) { if (u.tr?.line) { this.root.remove(u.tr.line); u.tr.line = null; } if (u.team === 'A' && u.state !== 'dead' && !(u.ally && u.state === 'reserve')) mine.push(u); }
+    mine.forEach((u, i) => {                                         // boarders swing home to a spot along their own rail
+      u.atk = null; u.doom = null;
+      const hx = clamp((mine.length > 1 ? i / (mine.length - 1) - 0.5 : 0) * this.A.L * 0.55 + (R() - 0.5), this.pLo, this.pHi), q = clampDeck(this.A, { x: hx, z: -s * this.A.hw(hx) * (0.25 + R() * 0.4) });
+      if (u.state === 'walk' || u.state === 'reserve' || u.state === 'wait') { u.state = 'home'; u.face = s > 0 ? Math.PI : 0; return; }
+      u.ret = { delay: 0.15 + Math.min(i * 0.17, 1.5) + R() * 0.2, t: 0, dur: 1.25 + R() * 0.3, hx: q.x, hz: q.z + s * this.ZA, arc: 2.2 + R() * 0.8 };
+    });
+    for (const u of this.units) if (u.team === 'D' && u.state !== 'dead')                                             // her crew take to the water on the far side
+      u.ret = { delay: 0.3 + R() * 1.7, t: 0, dur: 0.8, dive: true, tx: u.x + (R() - 0.5) * 3, tz: -s * (D.hw(u.x) + 1.6 + R() * 3), arc: 1.5 };
+    Object.assign(this.orbit, { pol: 0.98, r: this.LM * (this.portrait ? 1.75 : 1.15) + 5 }); this.orbit.target.z = s * this.ZA * 0.3;
+    this.sinkToast = false;
+  }
+  stepSink(dt) {
+    const k = this.sink, s = this.side, D = this.D, M = this.dShip.matrix; k.t += dt;
+    const at = (p) => v3.set(p[0], p[1], p[2]).applyMatrix4(M);
+    if (!this.sinkToast && k.t > 1.5) { this.sinkToast = true; this.toast(this.spectate ? 'Abandon ship!' : 'She\'s going down!', 4); }
+    for (const u of this.units) {
+      const r = u.ret; if (!r) continue;
+      if (r.delay > 0) { r.delay -= dt; if (r.delay <= 0) { r.from = u.mesh.position.clone(); u.state = r.dive ? 'dive' : 'retreat'; u.atk = null; u.face = r.dive ? (s > 0 ? Math.PI : 0) : (s > 0 ? 0 : Math.PI); } continue; }
+      r.t += dt / r.dur;
+      if (r.t >= 1) {
+        u.ret = null;
+        if (r.dive) { u.state = 'swim'; u.x = r.tx; u.z = r.tz; this.spout(r.tx, r.tz, 0.6); }
+        else { u.state = 'home'; u.x = r.hx; u.z = r.hz; u.y = this.aY(r.hx); u.face = s > 0 ? Math.PI : 0; u.landT = 0; }
+      }
+    }
+    if (k.t < 5.6) {                                                  // she blows apart from stem to stern
+      k.next -= dt;
+      if (k.next <= 0) {
+        k.next = 0.14 + R() * 0.3;
+        const p = at([(R() - 0.5) * D.L * 0.85, DECK_Y + R() * 2, (R() - 0.5) * D.B * 0.6]);
+        if (p.y > 0.3) this.explode(p.x, p.y, p.z, 0.8 + R() * 1.2); else this.spout(p.x, p.z, 1.2);
+        const a = this.assets.find(q => q.alive && !q.blown && q.mesh.parent === this.dShip);
+        if (a) { a.blown = true; const w = at([a.x, a.y + 0.6, a.z]); this.explode(w.x, w.y, w.z, 0.9); this.dShip.remove(a.mesh); const rub = makeRubble(); rub.position.set(a.x, a.y, a.z); this.dShip.add(rub); }
+      }
+      k.fa += dt;
+      while (k.fa > 0.045) { k.fa -= 0.045; const p = at(k.fires[Math.floor(R() * k.fires.length)]); if (p.y > 0.15) { this.fire(p.x, p.y, p.z, 1.9, 2); if (R() < 0.22) this.smoke(p.x, p.y + 1.2, p.z, 1.3, 1, '#4a4a4e', '#18181c'); } else if (R() < 0.3) this.fx(p.x, 0.15, p.z, { c0: '#ffffff', size: 0.3, life: 0.9, vy: 1.6, g: -0.4, grow: 2, op: 0.7, opt: true }); }
+    }
+    if (k.t > 1.2) this.dShip.userData.masts.forEach((m, i) => { const dir = i % 2 ? -1 : 1; if (Math.abs(m.rotation.x) < 1.35) m.rotation.x += dir * dt * (0.22 + Math.abs(m.rotation.x) * 1.6); });
+    if (k.t > 2.6 && k.t < 6.9) { k.sp -= dt; if (k.sp <= 0) { k.sp = 0.13; const x = (R() - 0.5) * D.L * 0.9, sd = R() < 0.5 ? 1 : -1; this.spout(x, sd * (D.hwHull(x) + 0.3), 0.55 + R() * 0.4); } }   // the sea boils round her as she settles
+    if (!k.gone && k.t > 6.5) {                                       // gone: a last eruption and a field of wreckage
+      k.gone = true; this.dShip.visible = false; this.shakeT = 0.5;
+      for (let i = 0; i < 9; i++) this.spout((R() - 0.5) * D.L * 0.8, (R() - 0.5) * D.B, 1.2 + R() * 0.8);
+      this.ring(0, 0.15, 0, D.L * 0.22, '#e8fbff');
+      this.flotsam = [];
+      for (let i = 0; i < 12; i++) { const m = new T.Mesh(PLANK, WOODM); m.position.set((R() - 0.5) * D.L * 0.8, 0, (R() - 0.5) * D.B * 1.3); m.rotation.y = R() * 3; m.scale.setScalar(0.6 + R() * 0.9); this.root.add(m); this.flotsam.push(m); }
     }
   }
   finish(delay, msg) {
@@ -678,6 +737,16 @@ export class Battle {
       }
     }
   }
+  /** Stray broadsides while the fight rages: shots that go wide and throw up water around both ships. Purely for show. */
+  chaos(dt) {
+    this.chaosCd = (this.chaosCd ?? 2) - dt; if (this.chaosCd > 0 || this.t < 3) return;
+    this.chaosCd = 0.7 + R() * 1.3;
+    const s = this.side, fromD = R() < 0.5, S = fromD ? this.D : this.A, x = (R() - 0.5) * S.L * 0.7;
+    const z0 = fromD ? s * S.hwHull(x) * 1.03 : s * (this.ZA - S.hwHull(x) * 1.03), y0 = DECK_Y - 1.0;
+    const tx = x + (R() - 0.5) * 14, tz = fromD ? s * (this.ZA + this.A.B * 0.5 + 2.5 + R() * 9) : -s * (this.D.B * 0.5 + 2.5 + R() * 9);
+    this.flash(x, y0, z0, 0.45); this.smoke(x, y0, z0, 0.7, 3, '#f0f0f0', '#9a9a9a');
+    this.shot(x, y0, z0, tx, 0.1, tz, 0.7 + R() * 0.3, 3.2 + R() * 1.5, () => this.spout(tx, tz, 1 + R() * 0.5), 0.15);
+  }
   later(t, fn) { (this.timers || (this.timers = [])).push({ t, fn }); }
   /** A deck section is captured once your pirates hold it with no defenders left in it. */
   stepZones(dt) {
@@ -709,23 +778,55 @@ export class Battle {
   }
 
   // ---------- effects ----------
-  flash(x, y, z, size) { const mesh = new T.Mesh(SPH, new T.MeshBasicMaterial({ color: '#fff3b0', transparent: true })); mesh.position.set(x, y, z); mesh.scale.setScalar(size); this.root.add(mesh); this.parts.push({ mesh, vx: 0, vy: 0, vz: 0, life: 0.09, max: 0.09, size, g: 0 }); }
+  /** One particle. c0 -> c1 colour over its life; grow scales it up (or down) as it ages; add = glowing. */
+  fx(x, y, z, o) {
+    if (o.opt && this.parts.length > 380) return;                 // cosmetic extras are dropped first when the screen is busy
+    const mesh = new T.Mesh(o.geo || SPH, new T.MeshBasicMaterial({ color: o.c0, transparent: true, depthWrite: false, blending: o.add ? T.AdditiveBlending : T.NormalBlending, side: o.geo ? T.DoubleSide : T.FrontSide }));
+    mesh.position.set(x, y, z); mesh.scale.setScalar(o.size); this.root.add(mesh);
+    this.parts.push({ mesh, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, life: o.life, max: o.life, size: o.size, g: o.g ?? 1.5, drag: o.drag || 0, grow: o.grow ?? 0.6, c0: o.c1 ? col(o.c0) : null, c1: o.c1 ? col(o.c1) : null, op: o.op ?? 1 });
+  }
+  flash(x, y, z, size) {
+    this.fx(x, y, z, { c0: '#fff6c8', add: true, size: size * 1.25, life: 0.09, g: 0, grow: 0.5 });
+    this.fx(x, y, z, { c0: '#ffb23c', add: true, size: size * 2.1, life: 0.13, g: 0, grow: 0.3, op: 0.5, opt: true });
+    this.sparks(x, y, z, 2, size * 1.6);
+  }
   debris(x, y, z, n) {
     for (let i = 0; i < n; i++) { const mesh = new T.Mesh(CHIP, new T.MeshBasicMaterial({ color: i % 2 ? '#8a5a2b' : '#c98d4f', transparent: true })); mesh.position.set(x, y, z); mesh.rotation.set(R() * 3, R() * 3, R() * 3); this.root.add(mesh);
       this.parts.push({ mesh, vx: (R() - 0.5) * 3, vy: 1.5 + R() * 2, vz: (R() - 0.5) * 3, life: 0.7, max: 0.7, size: 0.5 + R() * 0.6, g: 9, spin: 8 }); }
   }
   puff(x, y, z, color, n, spread, life, size) {
-    for (let i = 0; i < n; i++) {
-      const mesh = new T.Mesh(SPH, new T.MeshBasicMaterial({ color, transparent: true })); mesh.position.set(x, y, z); mesh.scale.setScalar(size);
-      this.root.add(mesh);
-      this.parts.push({ mesh, vx: (R() - 0.5) * spread * 2, vy: R() * spread + 0.3, vz: (R() - 0.5) * spread * 2, life, max: life, size });
-    }
+    for (let i = 0; i < n; i++) this.fx(x, y, z, { c0: color, size, life: life * (0.8 + R() * 0.4), vx: (R() - 0.5) * spread * 2, vy: R() * spread + 0.3, vz: (R() - 0.5) * spread * 2, drag: 1.2 });
   }
-  explode(x, y, z, s) { this.shakeT = Math.max(this.shakeT || 0, 0.14 * s); this.puff(x, y, z, '#ff9f1c', 7, 2.2 * s, 0.5, 0.35 * s); this.puff(x, y, z, '#ffd60a', 4, 1.4 * s, 0.35, 0.3 * s); this.puff(x, y, z, '#555555', 6, 1.2 * s, 1.1, 0.4 * s); sfx.boom(); }
-  splash(x, z) { this.puff(x, 0.2, z, '#e8fbff', 7, 1.6, 0.6, 0.22); sfx.splash(); }
+  /** Flames: white-hot, cooling through orange to red as they lick upward. */
+  fire(x, y, z, s, n) {
+    for (let i = 0; i < n; i++) this.fx(x + (R() - 0.5) * 0.4 * s, y, z + (R() - 0.5) * 0.4 * s, { c0: '#fff3b0', c1: '#e4301a', add: true, size: (0.2 + R() * 0.16) * s, life: 0.35 + R() * 0.3, vx: (R() - 0.5) * 0.8 * s - 0.6, vy: (1.4 + R() * 1.8) * s, vz: (R() - 0.5) * 0.8 * s, g: -1.5, grow: -0.7, opt: true });
+  }
+  /** Smoke: billows up, swells and trails away astern. */
+  smoke(x, y, z, s, n, c0 = '#5a5a5e', c1 = '#1c1c20') {
+    for (let i = 0; i < n; i++) this.fx(x + (R() - 0.5) * 0.5 * s, y, z + (R() - 0.5) * 0.5 * s, { c0, c1, size: (0.24 + R() * 0.18) * s, life: 1.3 + R() * 1.1, vx: (R() - 0.5) * 0.9 * s - 1.6, vy: (0.9 + R() * 1.1) * s, vz: (R() - 0.5) * 0.9 * s, g: -0.5, drag: 0.7, grow: 1.7, op: 0.42, opt: true });
+  }
+  sparks(x, y, z, n, s = 1) {
+    for (let i = 0; i < n; i++) { const a = R() * 6.283, e = R() * 1.3, v = (3 + R() * 5) * s; this.fx(x, y, z, { c0: '#fff3b0', c1: '#ff6a1a', add: true, size: 0.045 + R() * 0.04, life: 0.35 + R() * 0.45, vx: Math.cos(a) * Math.cos(e) * v, vy: Math.sin(e) * v + 1, vz: Math.sin(a) * Math.cos(e) * v, g: 10, grow: -0.5, opt: true }); }
+  }
+  ring(x, y, z, s, c0 = '#fff3b0') { this.fx(x, y, z, { geo: RING, c0, add: true, size: 0.5 * s, life: 0.4, g: 0, grow: 5, opt: true }); }
+  /** A proper bang: flash, a fireball that rolls out and cools into smoke, sparks, splinters and a shockwave. */
+  explode(x, y, z, s) {
+    this.shakeT = Math.max(this.shakeT || 0, 0.16 * s);
+    this.fx(x, y, z, { c0: '#ffffff', add: true, size: 0.9 * s, life: 0.11, g: 0, grow: 1.2 });
+    for (let i = 0; i < 7; i++) { const a = R() * 6.283, v = (1 + R() * 2.2) * s; this.fx(x, y, z, { c0: '#ffe27a', c1: '#d8321a', add: true, size: (0.32 + R() * 0.2) * s, life: 0.4 + R() * 0.25, vx: Math.cos(a) * v, vy: (0.4 + R() * 2) * s, vz: Math.sin(a) * v, g: -1, drag: 2.2, grow: 0.9 }); }
+    this.smoke(x, y + 0.2 * s, z, 1.1 * s, Math.round(2 + s)); this.sparks(x, y, z, Math.round(5 + 5 * s), 0.8 + s * 0.3); this.debris(x, y, z, Math.round(2 + 3 * s));
+    if (s >= 0.7) this.ring(x, y + 0.1, z, s);
+    sfx.boom();
+  }
+  /** A shot into the sea: a column of water, a foam ring and falling spray. */
+  spout(x, z, s = 1) {
+    for (let i = 0; i < Math.round(9 * s); i++) this.fx(x + (R() - 0.5) * 0.4 * s, 0.1, z + (R() - 0.5) * 0.4 * s, { c0: '#ffffff', c1: '#bfeeff', size: (0.16 + R() * 0.16) * s, life: 0.7 + R() * 0.5, vx: (R() - 0.5) * 1.6 * s, vy: (3 + R() * 4.5) * s, vz: (R() - 0.5) * 1.6 * s, g: 10, grow: 0.8, opt: true });
+    this.ring(x, 0.12, z, 1.3 * s, '#e8fbff'); sfx.splash();
+  }
+  splash(x, z) { this.spout(x, z, 0.8); }
   shot(x0, y0, z0, x1, y1, z1, dur, arc, hit, size = 0.14, kind = 'ball') {
-    const mesh = kind === 'bolt' ? new T.Mesh(BOLT, WOODM) : new T.Mesh(SPH, kind === 'bullet' ? BULLET : kind === 'keg' ? WOODM : kind === 'rock' ? ROCK : kind === 'glob' ? GLOB : BALL);
-    mesh.scale.setScalar(size); mesh.position.set(x0, y0, z0); this.root.add(mesh);
+    const mesh = kind === 'bolt' ? new T.Mesh(BOLT, WOODM) : kind === 'bullet' ? new T.Mesh(BOLT, TRACER) : new T.Mesh(SPH, kind === 'bullet' ? BULLET : kind === 'keg' ? WOODM : kind === 'rock' ? ROCK : kind === 'glob' ? GLOB : BALL);
+    mesh.scale.setScalar(kind === 'bullet' ? 0.75 : size); mesh.position.set(x0, y0, z0); this.root.add(mesh);
     this.shots.push({ mesh, x0, y0, z0, x1, y1, z1, dur, arc, hit, t: 0, kind });
   }
   /** The raiding ship fires on a point: from one of its own deck guns if one bears, otherwise from a gun-deck port. */
@@ -811,9 +912,10 @@ export class Battle {
       }
       return;
     }
-    if (this.phase === 'over') { this.overT -= dt; if (this.overT <= 0) { this.phase = 'assess'; this.el.bottom.style.display = 'none'; this.el.tags.style.display = 'none'; Object.assign(this.orbit, { az: (this.side > 0 ? Math.PI : 0) + 0.6, pol: 0.9, r: this.LM * (this.portrait ? 1.8 : 1.15) }); this.orbit.target.z = 0; this.orbit.target.y = 1; this.cfg.onEnd(this); } this.stepFx(dt); return; }
+    if (this.phase === 'over') { if (this.sink) this.stepSink(dt); this.overT -= dt; if (this.overT <= 0) { this.phase = 'assess'; this.el.bottom.style.display = 'none'; this.el.tags.style.display = 'none'; Object.assign(this.orbit, { az: (this.side > 0 ? Math.PI : 0) + 0.6, pol: 0.9, r: this.LM * (this.portrait ? 1.8 : 1.15) }); this.orbit.target.z = this.sink ? this.side * this.ZA * 0.55 : 0; this.orbit.target.y = 1; this.cfg.onEnd(this); } this.stepFx(dt); return; }
     this.t += dt; this.coinCd -= dt;
     if (this.timers) for (let i = this.timers.length - 1; i >= 0; i--) { const k = this.timers[i]; k.t -= dt; if (k.t <= 0) { this.timers.splice(i, 1); k.fire ? k.fire() : k.fn(); } }
+    this.chaos(dt);
     if (this.phase === 'fight') { this.directorTick(dt); this.botDeploy(dt); }
     else if (this.phase === 'closing') this.closingTick();
     else if (this.phase === 'surge') {
@@ -827,17 +929,32 @@ export class Battle {
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i]; s.t += dt / s.dur; const p = Math.min(1, s.t);
       v3.set(s.x0 + (s.x1 - s.x0) * p, s.y0 + (s.y1 - s.y0) * p + Math.sin(Math.PI * p) * s.arc, s.z0 + (s.z1 - s.z0) * p);
-      if (s.kind === 'bolt') s.mesh.lookAt(v3); else if (s.kind === 'keg' || s.kind === 'rock') s.mesh.rotation.x += dt * 9;
+      if (s.kind === 'bolt' || s.kind === 'bullet') s.mesh.lookAt(v3); else if (s.kind === 'keg' || s.kind === 'rock') s.mesh.rotation.x += dt * 9;
       s.mesh.position.copy(v3);
-      if (p >= 1) { this.root.remove(s.mesh); this.shots.splice(i, 1); s.hit && s.hit(); }
+      if (s.kind === 'ball' || s.kind === 'rock' || s.kind === 'keg') { s.trail = (s.trail || 0) + dt; if (s.trail > 0.045) { s.trail = 0; this.fx(v3.x, v3.y, v3.z, { c0: s.kind === 'keg' ? '#ffb23c' : '#d8d8d8', size: 0.09, life: 0.45, g: -0.3, grow: 1.6, op: 0.7, opt: true }); } }   // smoke trail
+      if (p >= 1) {
+        this.root.remove(s.mesh); this.shots.splice(i, 1);
+        if (s.kind === 'bullet') this.sparks(v3.x, v3.y, v3.z, 3, 0.5); else if (s.kind === 'ball') { this.fire(v3.x, v3.y, v3.z, 0.7, 3); this.sparks(v3.x, v3.y, v3.z, 4, 0.8); }
+        s.hit && s.hit();
+      }
     }
     for (let i = this.parts.length - 1; i >= 0; i--) {
       const p = this.parts[i]; p.life -= dt;
       p.mesh.position.x += p.vx * dt; p.mesh.position.y += p.vy * dt; p.mesh.position.z += p.vz * dt; p.vy -= dt * (p.g ?? 1.5); if (p.spin) p.mesh.rotation.x += dt * p.spin;
-      const k = Math.max(0, p.life / p.max); p.mesh.material.opacity = k; p.mesh.scale.setScalar(p.size * (1.6 - k * 0.6));
+      if (p.drag) { const d = Math.max(0, 1 - dt * p.drag); p.vx *= d; p.vy *= d; p.vz *= d; }
+      const k = Math.max(0, p.life / p.max); p.mesh.material.opacity = Math.min(1, k * 1.6) * (p.op ?? 1); p.mesh.scale.setScalar(Math.max(0.01, p.size * (1 + (1 - k) * (p.grow ?? 0.6))));
+      if (p.c1) p.mesh.material.color.lerpColors(p.c1, p.c0, k * k);
       if (p.life <= 0) { this.root.remove(p.mesh); p.mesh.material.dispose(); this.parts.splice(i, 1); }
     }
     for (let i = this.units.length - 1; i >= 0; i--) { const u = this.units[i]; if (u.state === 'dead' && u.deadT > 2.6) { this.root.remove(u.mesh); u.tag?.remove(); this.units.splice(i, 1); } }
+    if (!this.sink && this.phase !== 'assess') {
+      this.burnT = (this.burnT || 0) + dt;
+      if (this.burnT > 0.11) {                                      // battered gear catches fire; wreckage smoulders
+        this.burnT = 0;
+        for (const a of this.assets) if (a.alive && a.hp < a.maxHp * 0.5 && R() < 0.5) { const q = 1.2 - a.hp / a.maxHp, r = (a.r || 0.6) * 0.5; this.fire(a.x + (R() - 0.5) * r, a.y + 0.5, a.z + (R() - 0.5) * r, 0.7 * q * (a.isBridge ? 1.8 : 1), 1); if (R() < 0.3) this.smoke(a.x, a.y + 1, a.z, 0.8 * q, 1); }
+        for (let i = this.smolder.length - 1; i >= 0; i--) { const m = this.smolder[i]; m.t -= 0.11; if (R() < 0.3) this.smoke(m.x, m.y + 0.3, m.z, m.s, 1); if (R() < 0.12) this.fire(m.x, m.y + 0.2, m.z, 0.5 * m.s, 1); if (m.t <= 0) this.smolder.splice(i, 1); }
+      }
+    }
     if (this.fallingMast && this.fallingMast.rotation.x < 1.45) this.fallingMast.rotation.x += dt * (0.3 + this.fallingMast.rotation.x * 2);
   }
   /** Camera per screen: approach (top-down), first boarding (down the gap), overwatch (orbit), focused (follow), assessment (slow circle). */
@@ -866,9 +983,15 @@ export class Battle {
     if (this.phase === 'approach') this.aShip.position.x = this.startX + Math.sin(now * 0.7) * 0.9;          // hunting on her tail
     this.aRoll = (this.aRoll || 0) * Math.max(0, 1 - adt * 5);
     const rk = chase ? 1 : 0.5;
-    W.ride(this.dShip, this.D.L, this.D.B, rk); this.dShip.updateMatrix();
+    W.ride(this.dShip, this.D.L, this.D.B, rk);
+    if (this.sink) {                                               // she shudders, heels over, lifts her bow and slides under
+      const st = this.sink.t, q = es((st - 2.2) / 4.3), sh = st < 6 ? Math.sin(now * 31) * 0.012 * Math.min(1, st) : 0;
+      this.dShip.position.y -= q * q * (DECK_Y + 6.5); this.dShip.rotation.x += -this.side * (es(st / 2.5) * 0.1 + q * 0.5) + sh; this.dShip.rotation.z += q * 0.3 + sh;
+    }
+    this.dShip.updateMatrix();
+    if (this.flotsam) for (const f of this.flotsam) { f.position.x -= adt * 1.1; f.position.y = W.waveH(f.position.x, f.position.z) * 0.8 + 0.02; f.rotation.y += adt * 0.2; }
     W.ride(this.aShip, this.A.L, this.A.B, rk, this.aRoll * this.side + this.aShip.rotation.y * 0.35); this.aShip.updateMatrix();   // heels into the turn
-    W.wake(this.dShip, this.D.L, this.D.B, dt); W.wake(this.aShip, this.A.L, this.A.B, dt, this.phase === 'intro' ? 5 : 0);
+    if (!this.sink || this.sink.t < 2.5) W.wake(this.dShip, this.D.L, this.D.B, dt); W.wake(this.aShip, this.A.L, this.A.B, dt, this.phase === 'intro' ? 5 : 0);
     for (const [sh, tgt] of [[this.dShip, fighting || this.phase === 'over' ? 0.4 : 1], [this.aShip, fighting || this.phase === 'over' ? 0.16 : 1]]) {   // rigging fades back once the fight is on
       const mm = sh.userData.mastMats; if (!mm) continue; const o = mm.solid.opacity + (tgt - mm.solid.opacity) * Math.min(1, dt * 2.5);
       mm.solid.opacity = mm.sail.opacity = o; mm.line.opacity = o * 0.6; mm.solid.depthWrite = mm.sail.depthWrite = o > 0.9;
@@ -882,10 +1005,13 @@ export class Battle {
       let act = 'idle';
       if (u.state === 'dead') { act = 'dead'; a.t = u.deadT; }
       else if (u.state === 'swim') act = 'swim';
+      else if (u.state === 'retreat') { act = 'swing'; a.q = Math.min(1, u.ret?.t || 0); }
+      else if (u.state === 'dive') { act = 'fly'; a.q = Math.min(1, u.ret?.t || 0); }
+      else if (u.state === 'home') act = u.landT < 0.4 ? 'land' : 'cheer';
       else if (u.state === 'transit') { act = { plank: 'plank', grapple: 'grapple', swing: 'swing', cannon: 'fly' }[u.tr.kind] || 'swing'; a.q = Math.min(1, u.tr.t); }
       else if (u.state === 'walk') act = 'run';
       else if (u.state === 'fight') {
-        if (u.atk) { act = 'attack'; a.q = u.atk.t / u.atk.dur; a.kind = u.atkInfo.kind; }
+        if (u.atk && !this.sink) { act = 'attack'; a.q = u.atk.t / u.atk.dur; a.kind = u.atkInfo.kind; }
         else if (u.moving) act = 'walk';
         else if (u.landT < 0.4) { act = 'land'; a.q = u.landT / 0.4; }
         else act = this.cheer === u.team && (this.phase === 'over' || this.phase === 'assess') ? 'cheer' : 'guard';
@@ -893,6 +1019,11 @@ export class Battle {
       a.act = act; a.moving = u.moving;
       const yy = u.state === 'dead' && u.deadT > 2.0 ? u.y - (u.deadT - 2.0) * 0.9 : u.y;
       if (u.state === 'swim') m.position.set(u.x, -0.3 + Math.sin(now * 6) * 0.06, u.z);
+      else if ((u.state === 'retreat' || u.state === 'dive') && u.ret?.from) {                 // an arc from where they stood to safety
+        const r = u.ret, e = es(r.t);
+        if (r.dive) vA.set(r.tx, -0.3, r.tz); else vA.set(r.hx, this.aY(r.hx), r.hz - sZA).applyMatrix4(this.aShip.matrix);
+        m.position.lerpVectors(r.from, vA, e); m.position.y += Math.sin(Math.PI * Math.min(1, r.t)) * r.arc;
+      }
       else if (u.ally && u.state === 'reserve') m.position.set(u.x, yy, u.z);
       else {                                                      // stand on whichever deck they are on; blend while crossing
         const w = u.state === 'transit' ? Math.min(1, u.tr.t) : (u.state === 'fight' || u.state === 'dead') ? 1 : 0;
