@@ -49,24 +49,19 @@ function wash(fn) {
 
 washEl.innerHTML = `<div class="wash-logo">${logoHTML('bubbly')}</div>` + Array.from({ length: 22 }, (_, i) => { const sz = 10 + Math.random() * 34; return `<b class="bub" style="left:${(4 + Math.random() * 92).toFixed(1)}%;width:${sz.toFixed(0)}px;height:${sz.toFixed(0)}px;--d:${(Math.random() * 0.7).toFixed(2)}s;--t:${(1.1 + Math.random() * 0.8).toFixed(2)}s;--x:${((Math.random() - 0.5) * 60).toFixed(0)}px"></b>`; }).join('');
 
-// ---------- title screen: the logo over a live battle ----------
+// ---------- loading screen: the logo for a couple of seconds while the harbour warms up, then it fades away on its own ----------
 const splashEl = $('#splash');
-function startDemo() {
-  const a = St.makeRival(2 + Math.floor(Math.random() * 2)), d = St.makeRival(2 + Math.floor(Math.random() * 2));
-  stage?.dispose(); setLayer(null); sfx.quiet = true;
-  stage = new Battle(world, camera, canvas, hud, { outcome: rollAbandon(10), wager: 10, spectate: true, demo: true, speed: 1,     // nothing is staked: this draw never touches the purse
-    attacker: { name: a.name, palette: a.palette, level: a.level, crew: a.crew, layout: a.layout }, defender: { name: d.name, palette: d.palette, level: d.level, layout: d.layout },
-    onEnd: () => { if (splashEl.style.display !== 'none') startDemo(); } });
-}
 function showSplash() {
-  const tips = ['Hoisting the colours', 'Counting the doubloons', 'Waking the parrot', 'Sharpening cutlasses', 'Ready, Cap\'n'];
-  splashEl.innerHTML = `${logoHTML()}<div class="sp-foot"><div class="sp-tip" id="sp-tip">${tips[0]}</div><div class="sp-bar" id="sp-bar"><i></i></div></div>`;
-  splashEl.style.display = ''; startDemo();
-  let pct = 0; const bar = $('#sp-bar i'), tip = $('#sp-tip');
-  const fonts = (document.fonts?.ready || Promise.resolve()).then(() => { pct = Math.max(pct, 40); });
-  const iv = setInterval(() => { pct = Math.min(100, pct + 9); bar.style.width = pct + '%'; tip.textContent = tips[Math.min(tips.length - 1, Math.floor(pct / 25))]; if (pct >= 100) { clearInterval(iv); fonts.then(ready); } }, 190);
-  const ready = () => { $('.sp-foot', splashEl).innerHTML = `<button class="btn red attack" id="sp-go">${icon('swords')}Set sail</button>`; $('#sp-go').onclick = enter; };
-  const enter = () => { sfx.quiet = false; sfx.click(); wash(() => { splashEl.style.display = 'none'; showHome(); afterBoot(); }); };
+  splashEl.innerHTML = `${logoHTML()}<div class="sp-bar"><i></i></div>`; splashEl.style.display = '';
+  const bar = $('.sp-bar i', splashEl), t0 = performance.now(), MIN = 2400; let loaded = false, frames = 0;
+  Promise.race([document.fonts?.ready || Promise.resolve(), new Promise(r => setTimeout(r, 6000))]).then(() => { loaded = true; });
+  const tick = () => {
+    frames++; const el = performance.now() - t0, done = loaded && frames > 12 && el >= MIN;        // a dozen frames drawn means shaders are compiled and the scene is moving
+    bar.style.width = (done ? 100 : Math.min(92, el / MIN * 85)) + '%';
+    if (!done) return requestAnimationFrame(tick);
+    setTimeout(() => { splashEl.classList.add('out'); afterBoot(); setTimeout(() => { splashEl.style.display = 'none'; }, 800); }, 260);
+  };
+  requestAnimationFrame(tick);
 }
 function afterBoot() {
   if (settled) toast(`Last round settled: ${signed(settled.payout - settled.wager)}`, 'gold');
@@ -333,7 +328,8 @@ $('#idle-btn').onclick = () => { St.toggleIdle(); toast(St.isIdle() ? `Idle: saf
 $('#mute-btn').onclick = () => { sfx.toggle(); renderTop(); };
 $('#edit-btn').onclick = () => { sfx.click(); stage?.setEdit?.(!stage.edit); renderTop(); };
 requestAnimationFrame(frame);
-if (params.get('speed')) { showHome(); afterBoot(); } else showSplash();      // ?speed= skips the title screen (used by automated runs)
+showHome();
+if (params.get('speed')) afterBoot(); else showSplash();      // ?speed= skips the loading screen (used by automated runs)
 setInterval(() => {
   St.tickProduction();
   if (St.pumpIncoming() && stage instanceof Harbor) { toast('A rival raided your ship', 'warn'); renderTop(); }

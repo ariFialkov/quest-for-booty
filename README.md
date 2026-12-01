@@ -79,7 +79,7 @@ All three are tuned to ~95% return to player in `HOUSE` (`js/data.js`).
 | `js/assets3d.js` | One detailed model per deck asset (45 + bridge, mast collar, crate, rubble) |
 | `js/pirates3d.js` | One detailed model per crew type: outfit, hat, beard, weapon; limbs animate |
 | `js/anim.js` | Procedural animation: pirate skeleton poses (gait, combat by weapon, boarding, death, jobs) and moving asset parts |
-| `js/logo.js` | The logo (HTML + inline SVG), used on the title screen and the flood transition |
+| `js/logo.js` | The logo (HTML + inline SVG), used on the loading screen and the flood transition |
 | `js/icons.js` | Custom SVG icon set (the game uses no emoji) |
 | `js/tutorial.js` | First-run guided tour: points at real controls and advances on real actions |
 | `js/tip.js` | Hover info cards for assets and crew |
