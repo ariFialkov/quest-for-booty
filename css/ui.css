@@ -214,7 +214,7 @@ input[type=range] { accent-color: var(--red); height: 26px; touch-action: pan-x;
 .logo-w { position: absolute; inset: 0; filter: drop-shadow(0 .5cqw 0 #f5b62e) drop-shadow(0 0 .22cqw #0c1428) drop-shadow(0 0 .22cqw #0c1428) drop-shadow(0 0 .22cqw #0c1428) drop-shadow(0 1cqw 0 #0c1428) drop-shadow(0 2.4cqw 2.4cqw rgba(0, 0, 0, .4)); }
 .logo { container-type: inline-size; }
 .logo-w i { position: absolute; inset: 0; background: linear-gradient(#ffffff 30%, #ffeec2); -webkit-mask: url(../icons/logo.png) center / 100% 100% no-repeat; mask: url(../icons/logo.png) center / 100% 100% no-repeat; }
-.logo-emblem { position: absolute; left: 50%; top: -62%; width: 84%; margin-left: -42%; }
+.logo-emblem { position: absolute; left: 50%; top: -74%; width: 62%; margin-left: -31%; filter: drop-shadow(0 0 3cqw rgba(255, 201, 60, .45)); }
 
 .splash { position: fixed; inset: 0; z-index: 45; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5vh; padding: 20vh 16px 16px; background: radial-gradient(ellipse at 50% 40%, #27508f, #1a2c55 55%, #101a36); transition: opacity .7s ease, visibility 0s .7s; }
 .splash::before { content: ''; position: absolute; inset: 0; opacity: .5; background: radial-gradient(circle at 30px 40px, rgba(255, 255, 255, .05) 28px, transparent 29px) 0 100% / 60px 40px repeat-x, radial-gradient(circle at 40px 44px, rgba(255, 255, 255, .04) 30px, transparent 31px) 20px calc(100% - 14px) / 80px 44px repeat-x; pointer-events: none; }
@@ -230,7 +230,7 @@ input[type=range] { accent-color: var(--red); height: 26px; touch-action: pan-x;
 
 .wash-logo { position: absolute; left: 50%; top: 86vh; transform: translate(-50%, -50%) scale(.6); opacity: 0; pointer-events: none; }
 .wash.rise .wash-logo { opacity: 1; transform: translate(-50%, -50%) scale(.8); transition: opacity .25s .2s, transform .7s cubic-bezier(.2, 1.4, .4, 1) .2s; } .wash.drain .wash-logo { opacity: 1; transform: translate(-50%, -50%) scale(.8); }
-.logo.bubbly .logo-w { filter: drop-shadow(0 .6cqw 0 rgba(11, 127, 166, .8)) drop-shadow(0 0 2.5cqw rgba(255, 255, 255, .55)); } .logo.bubbly .logo-w i { background: linear-gradient(#ffffff, #c9f4ff); } .logo.bubbly .logo-emblem { opacity: .95; }
+.logo.bubbly .logo-w { filter: drop-shadow(0 .6cqw 0 rgba(11, 127, 166, .8)) drop-shadow(0 0 2.5cqw rgba(255, 255, 255, .55)); } .logo.bubbly .logo-w i { background: linear-gradient(#ffffff, #c9f4ff); } .logo.bubbly .logo-emblem { filter: none; }
 .bub { position: absolute; top: 132vh; border-radius: 50%; background: radial-gradient(circle at 32% 28%, #fff, rgba(255, 255, 255, .12) 40%, rgba(200, 245, 255, .3) 72%); border: 2px solid rgba(255, 255, 255, .8); opacity: 0; pointer-events: none; }
 .wash.rise .bub, .wash.drain .bub { animation: bub var(--t, 1.4s) ease-in var(--d, 0s) both; }
 @keyframes bub { 0% { opacity: 0; transform: translate(0, 0) scale(.5); } 12% { opacity: .95; } 100% { opacity: 0; transform: translate(var(--x, 0), -115vh) scale(1.15); } }
