@@ -84,7 +84,7 @@ All three are tuned to ~95% return to player in `HOUSE` (`js/data.js`).
 | `js/tip.js` | Hover info cards for assets and crew |
 | `js/nav.js` | Steering round deck objects, collision push-out and line-of-fire cover checks |
 | `js/thumbs.js` | Portraits rendered from the 3D models for shop, crew and battle cards |
-| `js/models.js` | Sea, sky and islands |
+| `js/models.js` | The sea (GPU swells mirrored in JS so ships ride them, scrolling flow, wakes and spray), sky, islands, gulls |
 | `js/harbor.js`, `js/scout.js`, `js/main.js` | Harbour and scouting scenes, menus, screen flow |
 | `sw.js`, `manifest.webmanifest` | PWA shell (bump `VERSION` in `sw.js` on each deploy) |
 

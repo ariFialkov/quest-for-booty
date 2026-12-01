@@ -8,17 +8,17 @@ import { ASSET } from './data.js';
 const H_Q = 1.1, H_P = 2.1, H_F = 0.75;
 // L, B = length / beam. qd, poop, fc = lengths of quarterdeck, poop deck and forecastle. masts: t = position along hull.
 const RAW = [
-  { tier: 1, name: 'Sloop', L: 16, B: 4.8, qd: 4, poop: 0, fc: 0, masts: [{ t: 0.55, h: 9.5, s: 2 }], cost: 0,
+  { tier: 1, name: 'Sloop', L: 18, B: 6.8, qd: 4, poop: 0, fc: 0, masts: [{ t: 0.55, h: 9.5, s: 2 }], cost: 0,
     adds: ['Main deck', 'Mainmast', "Captain's bridge"] },
-  { tier: 2, name: 'Brigantine', L: 18, B: 6.0, qd: 4, poop: 0, fc: 3, masts: [{ t: 0.46, h: 10.5, s: 3 }, { t: 0.7, h: 9, s: 2 }], cost: 2000, secs: 30,
+  { tier: 2, name: 'Brigantine', L: 20, B: 8.0, qd: 4, poop: 0, fc: 3, masts: [{ t: 0.46, h: 10.5, s: 3 }, { t: 0.7, h: 9, s: 2 }], cost: 2000, secs: 30,
     adds: ['Forecastle deck', 'Foremast', 'Davits & rowboat', 'Gun deck'] },
-  { tier: 3, name: 'Frigate', L: 22, B: 6.6, qd: 6, poop: 2, fc: 4, masts: [{ t: 0.47, h: 12, s: 3 }, { t: 0.7, h: 10.5, s: 3 }, { t: 0.3, h: 9.5, s: 2, spanker: true }], cost: 6000, secs: 45,
+  { tier: 3, name: 'Frigate', L: 24, B: 8.6, qd: 6, poop: 2, fc: 4, masts: [{ t: 0.47, h: 12, s: 3 }, { t: 0.7, h: 10.5, s: 3 }, { t: 0.3, h: 9.5, s: 2, spanker: true }], cost: 6000, secs: 45,
     adds: ['Poop deck', 'Mizzenmast', 'Stern gallery', 'Capstan'] },
-  { tier: 4, name: 'Galleon', L: 24, B: 7.2, qd: 7, poop: 3, fc: 4, masts: [{ t: 0.48, h: 13.5, s: 3, tower: true }, { t: 0.7, h: 11.5, s: 3 }, { t: 0.31, h: 10.5, s: 2, spanker: true }], cost: 15000, secs: 60,
+  { tier: 4, name: 'Galleon', L: 26, B: 9.2, qd: 7, poop: 3, fc: 4, masts: [{ t: 0.48, h: 13.5, s: 3, tower: true }, { t: 0.7, h: 11.5, s: 3 }, { t: 0.31, h: 10.5, s: 2, spanker: true }], cost: 15000, secs: 60,
     adds: ['Extended poop deck', 'Observation tower', 'Quarter galleries', 'Stern lanterns'] },
-  { tier: 5, name: "Man-o'-War", L: 28, B: 7.6, qd: 8, poop: 3, fc: 5, wing: [-2, 4, 1.6], masts: [{ t: 0.49, h: 15, s: 4, tower: true }, { t: 0.7, h: 13, s: 3 }, { t: 0.31, h: 11.5, s: 3, spanker: true }], cost: 35000, secs: 75,
+  { tier: 5, name: "Man-o'-War", L: 30, B: 9.6, qd: 8, poop: 3, fc: 5, wing: [-2, 4, 1.6], masts: [{ t: 0.49, h: 15, s: 4, tower: true }, { t: 0.7, h: 13, s: 3 }, { t: 0.31, h: 11.5, s: 3, spanker: true }], cost: 35000, secs: 75,
     adds: ['Wing decks', 'Observation prow', 'Second gun deck'] },
-  { tier: 6, name: 'Leviathan', L: 30, B: 8.2, qd: 9, poop: 4, fc: 5, wing: [-3, 5, 1.8], tower: true, masts: [{ t: 0.5, h: 16.5, s: 4, tower: true }, { t: 0.7, h: 14, s: 3 }, { t: 0.33, h: 12.5, s: 3 }, { t: 0.19, h: 9.5, s: 2, spanker: true }], cost: 80000, secs: 90,
+  { tier: 6, name: 'Leviathan', L: 32, B: 10.2, qd: 9, poop: 4, fc: 5, wing: [-3, 5, 1.8], tower: true, masts: [{ t: 0.5, h: 16.5, s: 4, tower: true }, { t: 0.7, h: 14, s: 3 }, { t: 0.33, h: 12.5, s: 3 }, { t: 0.19, h: 9.5, s: 2, spanker: true }], cost: 80000, secs: 90,
     adds: ['Aft tower', 'Floating bow deck', 'Bonaventure mast', 'Gilded trim'] },
 ];
 export const MAX_TIER = RAW.length;
@@ -122,8 +122,9 @@ export function autoLayout(tier, ids) {
 // ---------------- ship builder (geometry helpers live in build.js) ----------------
 const WOOD = '#d9a55f', WOOD2 = '#cf9850', DARK = '#3a2a1c', IRON = '#2c3138', GLASS = '#ffe28a', GOLD = '#ffc93c';
 
-function buildMast(pal, s, m, tier, furled, mats) {
-  const G = new T.Group(), b = new Bk(), sail = new Bk(), h = m.h, wood = '#7a5230';
+function buildMast(pal, s, m, tier, mode, mats) {
+  // every sail is built both set and furled; setSails() shows one or the other. sail = pennant only.
+  const G = new T.Group(), b = new Bk(), sail = new Bk(), sLow = new Bk(), sUp = new Bk(), fLow = new Bk(), fUp = new Bk(), h = m.h, wood = '#7a5230';
   b.strut([0, 0, 0], [0, h * 0.62, 0], 0.26, 0.19, wood, 8); b.strut([0, h * 0.6, 0], [0, h, 0], 0.16, 0.08, wood, 6);
   b.disc(0, 0.25, 0, 0.42, 0.5, pal.trim, 8); b.disc(0, 0.55, 0, 0.36, 0.1, IRON, 8);
   const topY = h * 0.6;
@@ -133,17 +134,17 @@ function buildMast(pal, s, m, tier, furled, mats) {
   for (let i = 0; i < m.s; i++) {
     const w = (s.B * 1.12 - i * s.B * 0.17), sh = (h - 3.6) / m.s * (1 - i * 0.06);
     b.strut([0.12, y + sh, -w / 2 - 0.3], [0.12, y + sh, w / 2 + 0.3], 0.075, 0.075, wood, 5);
-    if (furled) { b.strut([0.12, y + sh - 0.2, -w * 0.46], [0.12, y + sh - 0.2, w * 0.46], 0.17, 0.17, mix(pal.sail, '#cfc3a8', 0.3), 6); for (let k = -2; k <= 2; k++) b.box(0.12, y + sh - 0.2, k * w * 0.2, 0.4, 0.4, 0.06, '#7a5230'); y += sh + 0.25; continue; }
+    { const fb = i === 0 ? fLow : fUp; fb.strut([0.12, y + sh - 0.2, -w * 0.46], [0.12, y + sh - 0.2, w * 0.46], 0.17, 0.17, mix(pal.sail, '#cfc3a8', 0.3), 6); for (let k = -2; k <= 2; k++) fb.box(0.12, y + sh - 0.2, k * w * 0.2, 0.4, 0.4, 0.06, '#7a5230'); }
     b.strut([0.12, y + 0.08, -w * 0.47], [0.12, y + 0.08, w * 0.47], 0.05, 0.05, wood, 5);
     const nx = 6, ny = 4, P = (ix, iy) => { const u = ix / nx - 0.5, v = iy / ny; return [0.2 + Math.cos(u * Math.PI) * (0.55 + s.B * 0.03) * Math.sin(v * Math.PI * 0.85 + 0.25), y + 0.1 + v * (sh - 0.1), u * w * (0.93 + 0.07 * v)]; };
     for (let ix = 0; ix < nx; ix++) for (let iy = 0; iy < ny; iy++) {
       const stripe = pal.stripe && (ix === 1 || ix === 4), emblem = i === 0 && iy >= 1 && iy <= 2 && (ix === 2 || ix === 3);
-      sail.quad(P(ix, iy), P(ix + 1, iy), P(ix + 1, iy + 1), P(ix, iy + 1), emblem ? mix(pal.sail, pal.flag, 0.75) : stripe ? mix(pal.sail, pal.stripe, 0.8) : pal.sail, 0.05);
+      (i === 0 ? sLow : sUp).quad(P(ix, iy), P(ix + 1, iy), P(ix + 1, iy + 1), P(ix, iy + 1), emblem ? mix(pal.sail, pal.flag, 0.75) : stripe ? mix(pal.sail, pal.stripe, 0.8) : pal.sail, 0.05);
     }
     y += sh + 0.25;
   }
   if (m.spanker) { const c = mix(pal.sail, '#d8c9a8', 0.4); b.strut([0, 2.2, 0], [-s.B * 0.62, 2.5, 0], 0.07, 0.05, wood, 5); b.strut([0, h * 0.56, 0], [-s.B * 0.45, h * 0.72, 0], 0.06, 0.04, wood, 5);
-    if (!furled) sail.quad([-0.15, 2.4, 0], [-s.B * 0.6, 2.6, 0.12], [-s.B * 0.44, h * 0.7, 0.12], [-0.15, h * 0.55, 0], c); }
+    sLow.quad([-0.15, 2.4, 0], [-s.B * 0.6, 2.6, 0.12], [-s.B * 0.44, h * 0.7, 0.12], [-0.15, h * 0.55, 0], c); }
   // pennant
   { const L = 1.6 + tier * 0.14, n = 6; for (let i = 0; i < n; i++) { const a = i / n, c = (i + 1) / n, ya = 0.25 * (1 - a), yc = 0.25 * (1 - c); sail.quad([-a * L, h - 0.3 + ya, 0], [-c * L, h - 0.3 + yc, 0], [-c * L, h - 0.3 - yc, 0], [-a * L, h - 0.3 - ya, 0], i % 2 ? shade(pal.flag, 0.9) : pal.flag); } }
   // shrouds + ratlines
@@ -154,12 +155,17 @@ function buildMast(pal, s, m, tier, furled, mats) {
     for (let k = 1; k <= 5; k++) { const q = k / 6, L = (f) => [a[0] + (f[0] - a[0]) * q, a[1] + (f[1] - a[1]) * q, a[2] + (f[2] - a[2]) * q]; pts.push(...L(feet[0]), ...L(feet[3])); }
   }
   const lines = new T.LineSegments(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(pts, 3)), LINE);
-  lines.material = mats.line; G.add(b.mesh(mats.solid), sail.mesh(mats.sail), lines);
+  const M = { sLow: sLow.mesh(mats.sail), sUp: sUp.mesh(mats.sail), fLow: fLow.mesh(mats.solid), fUp: fUp.mesh(mats.solid) };
+  lines.material = mats.line; G.add(b.mesh(mats.solid), sail.mesh(mats.sail), lines, M.sLow, M.sUp, M.fLow, M.fUp);
+  /** 'set' = all sails drawing, 'low' = courses furled (clear view of the deck, topsails still pulling), 'furled' = bare poles. */
+  G.userData.setSails = (md) => { M.sLow.visible = md === 'set'; M.fLow.visible = md !== 'set'; M.sUp.visible = md !== 'furled'; M.fUp.visible = md === 'furled'; };
+  G.userData.setSails(mode);
   return G;
 }
 
 /** Builds a ship of the given class in the given palette. Origin at the waterline amidships; bow toward +x. */
-export function buildShip(pal, tier, { furled = false, mastOpacity = 1 } = {}) {
+export function buildShip(pal, tier, { furled = false, sails = null, mastOpacity = 1 } = {}) {
+  const mode = sails || (furled ? 'furled' : 'set');
   const s = shipSpec(tier), G = new T.Group(), b = new Bk();
   pal = { stripe: null, ...pal };
   const hullD = shade(pal.hull, 0.72), castle = mix(pal.hull, pal.trim, 0.22), bottom = '#6e3327', boot = '#f1e7cf', gilt = tier >= 6 ? GOLD : pal.trim;
@@ -249,15 +255,17 @@ export function buildShip(pal, tier, { furled = false, mastOpacity = 1 } = {}) {
   // jibs
   const sail = new Bk(), fm = s.mastPos.reduce((a, m) => m.x > a.x ? m : a);
   const fy = DECK_Y + s.deckH(fm.x);
-  for (let i = 0; i < (furled ? 0 : tier >= 3 ? 2 : 1); i++) { const k = 1 - i * 0.3; sail.tri([spr0[0] + (spr1[0] - spr0[0]) * k, spr0[1] + (spr1[1] - spr0[1]) * k + 0.1, 0], [fm.x + 0.3, fy + fm.h * (0.82 - i * 0.2), 0], [fm.x + 0.8, fy + 2.6, 0.02], mix(pal.sail, '#d8c9a8', 0.25 + i * 0.2)); }
-  G.add(b.mesh(), sail.mesh(SAIL));
+  for (let i = 0; i < (tier >= 3 ? 2 : 1); i++) { const k = 1 - i * 0.3; sail.tri([spr0[0] + (spr1[0] - spr0[0]) * k, spr0[1] + (spr1[1] - spr0[1]) * k + 0.1, 0], [fm.x + 0.3, fy + fm.h * (0.82 - i * 0.2), 0], [fm.x + 0.8, fy + 2.6, 0.02], mix(pal.sail, '#d8c9a8', 0.25 + i * 0.2)); }
+  const jib = sail.mesh(SAIL); G.add(b.mesh(), jib);
   const stay = [...spr1, fm.x, fy + fm.h * 0.95, 0]; for (let i = 0; i < s.mastPos.length - 1; i++) { const a = s.mastPos[i], c = s.mastPos[i + 1]; stay.push(a.x, DECK_Y + s.deckH(a.x) + a.h * 0.95, 0, c.x, DECK_Y + s.deckH(c.x) + c.h * 0.95, 0); }
   G.add(new T.LineSegments(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(stay, 3)), LINE));
   // ghosted rigging keeps the deck readable in battle
   const ghost = (m, o) => { const c = m.clone(); c.transparent = true; c.opacity = o; c.depthWrite = false; return m === SAIL ? windify(c) : c; };
   const mats = mastOpacity < 1 ? { solid: ghost(SOLID, mastOpacity), sail: ghost(SAIL, mastOpacity), line: ghost(LINE, mastOpacity * 0.6) } : { solid: SOLID, sail: SAIL, line: LINE };
-  const masts = s.mastPos.map(m => { const g = buildMast(pal, s, m, tier, furled, mats); g.position.set(m.x, DECK_Y + s.deckH(m.x), 0); G.add(g); return g; });
-  G.userData = { spec: s, masts };
+  const masts = s.mastPos.map(m => { const g = buildMast(pal, s, m, tier, mode, mats); g.position.set(m.x, DECK_Y + s.deckH(m.x), 0); G.add(g); return g; });
+  const setSails = (md) => { masts.forEach(g => g.userData.setSails(md)); jib.visible = md === 'set'; };
+  setSails(mode);
+  G.userData = { spec: s, masts, setSails, mastMats: mastOpacity < 1 ? mats : null };
   return G;
 }
 
@@ -269,8 +277,8 @@ export function makeBridge(pal, tier) {
   return g;
 }
 /** A ship with its bridge and laid-out assets, for the harbour and scouting views. */
-export function dressShip(pal, tier, layout, { traps = true, furled = false } = {}) {
-  const ship = buildShip(pal, tier, { furled }), s = ship.userData.spec, meshes = new Map();
+export function dressShip(pal, tier, layout, { traps = true, furled = false, sails = null } = {}) {
+  const ship = buildShip(pal, tier, { furled, sails }), s = ship.userData.spec, meshes = new Map();
   ship.userData.bridge = makeBridge(pal, tier); ship.add(ship.userData.bridge);
   for (const e of layout) {
     const a = ASSET[e.id]; if (!a || (a.kind === 'trap' && !traps)) continue;

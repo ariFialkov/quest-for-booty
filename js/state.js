@@ -24,7 +24,7 @@ export function save() {
 export function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) S = { ...fresh(), ...JSON.parse(raw) };
+    if (raw) { S = { ...fresh(), ...JSON.parse(raw) }; refit(); }          // hull sizes can change between versions: re-seat anything that no longer fits
   } catch { S = fresh(); }
   return S;
 }

@@ -57,8 +57,8 @@ export class Battle {
   // ---------- setup ----------
   build() {
     const { cfg, root } = this;
-    this.dShip = buildShip(cfg.defender.palette, cfg.defender.level, { furled: true, mastOpacity: 0.4 }); root.add(this.dShip);
-    this.aShip = buildShip(cfg.attacker.palette, cfg.attacker.level, { furled: true, mastOpacity: 0.16 }); this.aShip.position.set(this.startX, 0, 0); root.add(this.aShip);
+    this.dShip = buildShip(cfg.defender.palette, cfg.defender.level, { sails: 'set', mastOpacity: 0.999 }); root.add(this.dShip);
+    this.aShip = buildShip(cfg.attacker.palette, cfg.attacker.level, { sails: 'set', mastOpacity: 0.999 }); this.aShip.position.set(this.startX, 0, 0); root.add(this.aShip);
     const D = this.D, lay = cfg.defender.layout;
     const add = (def, pos, weight, r = 0.7, mesh = null) => {
       if (!mesh) { mesh = makeAsset(def.model, cfg.defender.palette); mesh.position.set(pos.x, pos.y, pos.z); mesh.rotation.y = faceOut(pos.z); if (r > 1) mesh.scale.setScalar(1.7); }
@@ -804,7 +804,8 @@ export class Battle {
       const yaw = (nx - px) + Math.abs(nz - pz) > 1e-4 ? -Math.atan2(nz - pz, Math.max(1e-3, nx - px)) * 0.8 * (1 - es((p - 0.82) / 0.18)) : 0;      // the bow follows the turn
       let dy = yaw - this.aShip.rotation.y; this.aShip.rotation.y += dy * Math.min(1, dt * 4);
       if (this.intro <= 0) {
-        this.phase = 'fight'; this.aShip.position.set(0, 0, this.side * this.ZA); this.aShip.rotation.y = 0; this.el.bottom.style.display = '';
+        this.phase = 'fight'; this.aShip.position.x = 0; this.aShip.position.z = this.side * this.ZA; this.aShip.rotation.y = 0; this.el.bottom.style.display = '';
+        this.dShip.userData.setSails('low'); this.aShip.userData.setSails('low');           // courses come in for the fight; both ships keep way on
         if (!this.spectate) this.sel = this.hand[0];
         this.toast(this.spectate ? 'Boarders incoming!' : 'Drag your crew onto your deck to send them over!');
       }
@@ -859,10 +860,19 @@ export class Battle {
   render(dt) {
     const now = performance.now() / 1000, adt = Math.min(dt, 0.1) * this.speed, sZA = this.side * this.ZA;
     // both ships heave, roll and pitch on the swell (out of phase with each other)
-    const under = this.phase === 'intro' ? 1.6 : 1;
-    this.dShip.position.y = Math.sin(now * 0.9) * 0.1; this.dShip.rotation.x = Math.sin(now * 0.62) * 0.02; this.dShip.rotation.z = Math.sin(now * 0.5 + 1) * 0.008; this.dShip.updateMatrix();
+    // both ships are under way the whole time: a flat-out chase, then a running fight. They ride the swell and throw wakes.
+    const W = this.world, chase = this.phase === 'approach' || this.phase === 'intro', fighting = this.phase === 'fight' || this.phase === 'closing' || this.phase === 'surge';
+    W.setSpeed(chase ? 9.5 : fighting ? 4.5 : this.phase === 'over' ? 3 : 1.6);
+    if (this.phase === 'approach') this.aShip.position.x = this.startX + Math.sin(now * 0.7) * 0.9;          // hunting on her tail
     this.aRoll = (this.aRoll || 0) * Math.max(0, 1 - adt * 5);
-    this.aShip.position.y = Math.sin(now * 0.9 + 2.1) * 0.1 * under; this.aShip.rotation.x = Math.sin(now * 0.62 + 1.7) * 0.02 * under + this.aRoll * this.side; this.aShip.rotation.z = Math.sin(now * 0.55 + 0.4) * 0.009 * under; this.aShip.updateMatrix();
+    const rk = chase ? 1 : 0.5;
+    W.ride(this.dShip, this.D.L, this.D.B, rk); this.dShip.updateMatrix();
+    W.ride(this.aShip, this.A.L, this.A.B, rk, this.aRoll * this.side + this.aShip.rotation.y * 0.35); this.aShip.updateMatrix();   // heels into the turn
+    W.wake(this.dShip, this.D.L, this.D.B, dt); W.wake(this.aShip, this.A.L, this.A.B, dt, this.phase === 'intro' ? 5 : 0);
+    for (const [sh, tgt] of [[this.dShip, fighting || this.phase === 'over' ? 0.4 : 1], [this.aShip, fighting || this.phase === 'over' ? 0.16 : 1]]) {   // rigging fades back once the fight is on
+      const mm = sh.userData.mastMats; if (!mm) continue; const o = mm.solid.opacity + (tgt - mm.solid.opacity) * Math.min(1, dt * 2.5);
+      mm.solid.opacity = mm.sail.opacity = o; mm.line.opacity = o * 0.6; mm.solid.depthWrite = mm.sail.depthWrite = o > 0.9;
+    }
     for (const o of this.own) animateAsset(o.mesh, o.def.id, o, now, adt);
     for (const u of this.units) {
       const m = u.mesh;
@@ -896,8 +906,7 @@ export class Battle {
     for (const a of this.assets) if (a.alive) animateAsset(a.mesh, a.def.id, a, now, adt);
     for (const t of this.traps) if (t.mesh.visible && t.mesh.parent) animateAsset(t.mesh, t.def.id, t, now, adt);
     this.dShip.userData.masts.forEach((mm, i) => { if (mm !== this.fallingMast) mm.rotation.z = Math.sin(now * 0.8 + i) * 0.008; });
-    if (this.phase === 'intro' && R() < 0.5) { const sx = this.aShip.position.x - this.A.L / 2, sz = this.aShip.position.z; this.puff(sx, 0.15, sz + (R() - 0.5) * 2, '#e8fbff', 1, 0.5, 0.9, 0.22); this.puff(sx + this.A.L, 0.2, sz + (R() - 0.5) * 3, '#e8fbff', 1, 0.7, 0.6, 0.18); }
-    if (this.allyBoat) this.allyBoat.position.y = -0.3 + Math.sin(now * 1.4) * 0.12;
+    if (this.allyBoat) this.allyBoat.position.y = -0.3 + this.world.waveH(this.allyBoat.position.x, this.allyBoat.position.z) * 0.6;
     // placement zones glow while a card is in hand
     if (this.ownMesh) {
       const on = this.phase === 'fight' && !this.spectate && this.sel && this.sel.n > 0, bs = on && this.sel.key === 'broadside', op = 0.2 + Math.sin(now * 5) * 0.08;

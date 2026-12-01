@@ -31,7 +31,7 @@ export class Harbor {
     this.tagLayer.innerHTML = '';
     const S = St.S, s = this.s = St.spec();
     if (this.tier !== S.ship) { this.tier = S.ship; this.orbit.r = s.L * (this.portrait ? 2.1 : 1.35) + 5; }
-    const ship = this.ship = dressShip(PLAYER_PALETTE, S.ship, St.built(), { furled: true }); this.root.add(ship);
+    const ship = this.ship = dressShip(PLAYER_PALETTE, S.ship, St.built(), { sails: 'low' }); this.root.add(ship);
     this.meshes = ship.userData.assetMeshes; this.sites = []; const seenStore = new Set();
     for (const e of S.layout) {
       const a = ASSET[e.id], p = entryPos(s, e);
@@ -182,7 +182,8 @@ export class Harbor {
   update(dt) {
     const t = performance.now() / 1000, s = this.s;
     this.bob += ((this.edit ? 0 : 1) - this.bob) * Math.min(1, dt * 4);                 // hold the deck still while editing
-    this.ship.position.y = Math.sin(t * 0.9) * 0.1 * this.bob; this.ship.rotation.x = Math.sin(t * 0.7) * 0.02 * this.bob;
+    this.world.setSpeed(this.edit ? 0.4 : 2.6);                                         // cruising, never at a standstill
+    this.world.ride(this.ship, s.L, s.B, this.bob); this.world.wake(this.ship, s.L, s.B, dt);
     for (const st of this.sites) if (!st.e.done && !(this.dragging && st.e === this.sel)) { const m = this.meshes.get(st.e.u); if (m) animateAsset(m, st.e.id, {}, t, dt); }
     animateAsset(this.ship.userData.bridge, 'bridge', {}, t, dt);
     this.ship.userData.masts.forEach((m, i) => { m.rotation.z = Math.sin(t * 0.8 + i) * 0.01 * this.bob; });
