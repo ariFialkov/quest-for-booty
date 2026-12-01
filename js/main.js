@@ -6,7 +6,7 @@ import { rollAbandon, rollPillage, rollDefense, rollLoot, theoreticalRTP } from 
 import { Battle } from './battle.js';
 import { Harbor } from './harbor.js';
 import { Scout } from './scout.js';
-import { shipSpec, sizeOf } from './ships.js';
+import { shipSpec, sizeOf, buildShip } from './ships.js';
 import { sfx } from './sfx.js';
 import { thumbImg } from './thumbs.js';
 import { tickWind } from './build.js';
@@ -25,6 +25,7 @@ const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference:
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 const camera = new T.PerspectiveCamera(42, 1, 0.5, 600);
 const world = makeWorld();
+for (let i = 0; i < 3; i++) { const tier = 1 + Math.floor(Math.random() * 3), sh = buildShip(PALETTES[(i * 2 + 1) % PALETTES.length], tier, { sails: 'set' }); world.addTraffic(sh, shipSpec(tier).L, shipSpec(tier).B); }   // other sails on the horizon
 let stage = null, battle = null, washing = false;
 function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
