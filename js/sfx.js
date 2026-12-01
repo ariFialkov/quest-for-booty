@@ -1,8 +1,9 @@
 // Tiny synthesized sound effects (no audio files).
 let ctx = null, muted = localStorage.getItem('qfb-mute') === '1';
 const ac = () => { if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return null; } } if (ctx.state === 'suspended') ctx.resume(); return ctx; };
+let quiet = false;
 function tone(freq, dur, type = 'sine', vol = 0.15, slide = 0) {
-  if (muted) return; const c = ac(); if (!c) return;
+  if (muted || quiet) return; const c = ac(); if (!c) return;
   const o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
   o.type = type; o.frequency.setValueAtTime(freq, t);
   if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
@@ -10,7 +11,7 @@ function tone(freq, dur, type = 'sine', vol = 0.15, slide = 0) {
   o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur);
 }
 function noise(dur, vol = 0.2, cutoff = 900) {
-  if (muted) return; const c = ac(); if (!c) return;
+  if (muted || quiet) return; const c = ac(); if (!c) return;
   const n = Math.floor(c.sampleRate * dur), buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
   const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
@@ -29,5 +30,6 @@ export const sfx = {
   win: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.25, 'triangle', 0.14), i * 120)),
   lose: () => [392, 330, 262].forEach((f, i) => setTimeout(() => tone(f, 0.3, 'sawtooth', 0.07), i * 160)),
   get muted() { return muted; },
+  set quiet(v) { quiet = v; },
   toggle() { muted = !muted; localStorage.setItem('qfb-mute', muted ? '1' : '0'); return muted; },
 };

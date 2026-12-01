@@ -51,6 +51,7 @@ export class Battle {
     this.buildHud();
     this.orbit = new Orbit(camera, canvas, { target: { x: 0.5, y: 2.6, z: 2.2 }, az: 0.3, pol: 0.86, r: (this.portrait ? 1.6 : 1.0) * this.LM + 5, minR: 9, maxR: 95, onTap: (x, y) => this.tap(x, y) });
     this.cp = new T.Vector3(this.startX * 2.4, this.LM * 1.6, 0); this.cl = new T.Vector3(this.startX * 0.3, 0, 0);
+    if (cfg.demo) { this.chooseSide(R() < 0.5 ? 1 : -1); this.intro = 0.02; Object.assign(this.orbit, { pol: 1.12, r: this.LM * 0.95 + 4 }); this.orbit.target.z = 0; this.demoKick = true; }   // title-screen battle: straight into the action
     this.applyCam(1, 1);
   }
 
@@ -814,6 +815,7 @@ export class Battle {
     if (this.phase === 'over') { this.overT -= dt; if (this.overT <= 0) { this.phase = 'assess'; this.el.bottom.style.display = 'none'; this.el.tags.style.display = 'none'; Object.assign(this.orbit, { az: (this.side > 0 ? Math.PI : 0) + 0.6, pol: 0.9, r: this.LM * (this.portrait ? 1.8 : 1.15) }); this.orbit.target.z = 0; this.orbit.target.y = 1; this.cfg.onEnd(this); } this.stepFx(dt); return; }
     this.t += dt; this.coinCd -= dt;
     if (this.timers) for (let i = this.timers.length - 1; i >= 0; i--) { const k = this.timers[i]; k.t -= dt; if (k.t <= 0) { this.timers.splice(i, 1); k.fire ? k.fire() : k.fn(); } }
+    if (this.demoKick && this.phase === 'fight') { this.demoKick = false; this.autoPlace(9); }
     if (this.phase === 'fight') { this.directorTick(dt); this.botDeploy(dt); }
     else if (this.phase === 'closing') this.closingTick();
     else if (this.phase === 'surge') {
@@ -850,7 +852,7 @@ export class Battle {
       const sx = Math.sin(this.fAng), sz = Math.cos(this.fAng);
       const back = this.portrait ? 6 : 5, up = this.portrait ? 3.6 : 2.9;
       p = [u.x - sx * back, u.y + up, u.z - sz * back, u.x + sx * 3, u.y + 0.7, u.z + sz * 3];
-    } else { if (this.phase === 'assess') this.orbit.az += dt * 0.12; p = this.orbit.pose(); }
+    } else { if (this.phase === 'assess') this.orbit.az += dt * 0.12; else if (this.cfg.demo) this.orbit.az += dt * 0.085; p = this.orbit.pose(); }
     const k = snap || 1 - Math.exp(-dt * (this.phase === 'intro' ? 1.6 : 3.2));
     this.cp.x += (p[0] - this.cp.x) * k; this.cp.y += (p[1] - this.cp.y) * k; this.cp.z += (p[2] - this.cp.z) * k;
     this.cl.x += (p[3] - this.cl.x) * k; this.cl.y += (p[4] - this.cl.y) * k; this.cl.z += (p[5] - this.cl.z) * k;

@@ -13,6 +13,7 @@ import { tickWind } from './build.js';
 import { icon } from './icons.js';
 import { pill, assetPills, ROLE, hideTip } from './tip.js';
 import { Tutorial } from './tutorial.js';
+import { logoHTML } from './logo.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const canvas = $('#c'), home = $('#home'), hud = $('#battle-hud'), scoutEl = $('#scout'), sheet = $('#sheet'), washEl = $('#wash');
@@ -42,8 +43,34 @@ const tut = new Tutorial({ raid: () => { St.S.nextAttackAt = 0; St.S.gold = Math
 // ---------- transition: the screen floods, the scene changes underwater, then it drains ----------
 function wash(fn) {
   if (washing) return; washing = true; sfx.splash(); hideTip();
-  washEl.className = 'wash rise';
-  setTimeout(() => { fn(); washEl.className = 'wash drain'; setTimeout(() => { washEl.className = 'wash'; washing = false; }, 750); }, 620);
+  washEl.className = 'wash rise';                 // the flood carries the logo up in a stream of bubbles, then drains away
+  setTimeout(() => { fn(); setTimeout(() => { washEl.className = 'wash drain'; setTimeout(() => { washEl.className = 'wash'; washing = false; }, 750); }, 950); }, 640);
+}
+
+washEl.innerHTML = `<div class="wash-logo">${logoHTML('bubbly')}</div>` + Array.from({ length: 22 }, (_, i) => { const sz = 10 + Math.random() * 34; return `<b class="bub" style="left:${(4 + Math.random() * 92).toFixed(1)}%;width:${sz.toFixed(0)}px;height:${sz.toFixed(0)}px;--d:${(Math.random() * 0.7).toFixed(2)}s;--t:${(1.1 + Math.random() * 0.8).toFixed(2)}s;--x:${((Math.random() - 0.5) * 60).toFixed(0)}px"></b>`; }).join('');
+
+// ---------- title screen: the logo over a live battle ----------
+const splashEl = $('#splash');
+function startDemo() {
+  const a = St.makeRival(2 + Math.floor(Math.random() * 2)), d = St.makeRival(2 + Math.floor(Math.random() * 2));
+  stage?.dispose(); setLayer(null); sfx.quiet = true;
+  stage = new Battle(world, camera, canvas, hud, { outcome: rollAbandon(10), wager: 10, spectate: true, demo: true, speed: 1,     // nothing is staked: this draw never touches the purse
+    attacker: { name: a.name, palette: a.palette, level: a.level, crew: a.crew, layout: a.layout }, defender: { name: d.name, palette: d.palette, level: d.level, layout: d.layout },
+    onEnd: () => { if (splashEl.style.display !== 'none') startDemo(); } });
+}
+function showSplash() {
+  const tips = ['Hoisting the colours', 'Counting the doubloons', 'Waking the parrot', 'Sharpening cutlasses', 'Ready, Cap\'n'];
+  splashEl.innerHTML = `${logoHTML()}<div class="sp-foot"><div class="sp-tip" id="sp-tip">${tips[0]}</div><div class="sp-bar" id="sp-bar"><i></i></div></div>`;
+  splashEl.style.display = ''; startDemo();
+  let pct = 0; const bar = $('#sp-bar i'), tip = $('#sp-tip');
+  const fonts = (document.fonts?.ready || Promise.resolve()).then(() => { pct = Math.max(pct, 40); });
+  const iv = setInterval(() => { pct = Math.min(100, pct + 9); bar.style.width = pct + '%'; tip.textContent = tips[Math.min(tips.length - 1, Math.floor(pct / 25))]; if (pct >= 100) { clearInterval(iv); fonts.then(ready); } }, 190);
+  const ready = () => { $('.sp-foot', splashEl).innerHTML = `<button class="btn red attack" id="sp-go">${icon('swords')}Set sail</button>`; $('#sp-go').onclick = enter; };
+  const enter = () => { sfx.quiet = false; sfx.click(); wash(() => { splashEl.style.display = 'none'; showHome(); afterBoot(); }); };
+}
+function afterBoot() {
+  if (settled) toast(`Last round settled: ${signed(settled.payout - settled.wager)}`, 'gold');
+  if (!Tutorial.seen) setTimeout(() => tut.start(), 1600);                    // first run on this device
 }
 
 // ---------- toasts + sheets ----------
@@ -57,7 +84,7 @@ function openSheet(title, ic, body, mount, opts = {}) {
   mount && mount($('.sheet-body', sheet));
 }
 function closeSheet() { sheet.className = 'sheet'; sheet.innerHTML = ''; }
-function setLayer(el) { for (const l of [home, hud, scoutEl]) l.style.display = l === el ? '' : 'none'; }
+function setLayer(el) { for (const l of [home, hud, scoutEl]) l.style.display = l === el ? '' : 'none'; }      // null hides them all
 
 // ---------- home ----------
 function renderTop() {
@@ -305,10 +332,8 @@ $('#help-btn').onclick = () => { sfx.click(); helpSheet(); };
 $('#idle-btn').onclick = () => { St.toggleIdle(); toast(St.isIdle() ? `Idle: safe for ${HOUSE.idleHours}h` : 'Back in open water', 'buoy'); };
 $('#mute-btn').onclick = () => { sfx.toggle(); renderTop(); };
 $('#edit-btn').onclick = () => { sfx.click(); stage?.setEdit?.(!stage.edit); renderTop(); };
-showHome();
 requestAnimationFrame(frame);
-if (settled) toast(`Last round settled: ${signed(settled.payout - settled.wager)}`, 'gold');
-if (!Tutorial.seen && !params.get('speed')) setTimeout(() => tut.start(), 700);       // first run on this device
+if (params.get('speed')) { showHome(); afterBoot(); } else showSplash();      // ?speed= skips the title screen (used by automated runs)
 setInterval(() => {
   St.tickProduction();
   if (St.pumpIncoming() && stage instanceof Harbor) { toast('A rival raided your ship', 'warn'); renderTop(); }
