@@ -1,20 +1,24 @@
 # Quest for Booty
 
-A 3D pirate raiding game for mobile and desktop, installable as a PWA. Build up your ship, recruit a crew,
-wager gold on raids against rival captains, and defend against their raids on you.
+A 3D pirate raiding game for mobile and desktop. Build up your ship, recruit a crew,
+stake on raids against rival captains, and defend against their raids on you. Stakes, prizes and the balance run on the
+Rollerz platform (Single shot engine); the game itself never draws a result.
 
 No build step: plain ES modules + a vendored copy of three.js.
 
 ## Run
 
-Serve the folder over HTTP (modules and the service worker don't work from `file://`):
+Serve the folder over HTTP (modules don't work from `file://`):
 
 ```bash
 python3 -m http.server 8080
 ```
 
-Then open `http://localhost:8080`. Hosting the folder on any static HTTPS host (e.g. GitHub Pages) makes it installable.
-Append `?speed=5` to the URL to fast-forward battles while testing.
+Then open `http://localhost:8080`. Opened on its own like this, the testing server gives a demo session with a practice balance.
+The game needs the platform to be reachable: there is no offline mode. Append `?speed=5` to fast-forward battles while testing.
+
+`./build.sh` copies the uploadable files into `./build` pointing at the Rollerz **testing** environment (required for beta uploads);
+`./build.sh --prod` points the two SDK script tags at production instead.
 
 ## Ships
 
@@ -29,7 +33,7 @@ The ship is the player's "town hall". Six classes (`js/ships.js`), each a bigger
 | 5 | Man-o'-War | Wing decks, observation prow, second gun deck |
 | 6 | Leviathan | Aft tower, floating bow deck, bonaventure mast, gilded trim |
 
-Refitting to the next class (Shipyard → Ship) adds deck cells, raises the wager cap, raid-party and defender counts, and unlocks
+Refitting to the next class (Shipyard → Ship) adds deck cells, raises raid-party and defender counts, and unlocks
 new assets and crew. Every ship is generated procedurally into a single vertex-coloured mesh, so all classes share one style.
 Rival ships use the same classes and get an auto-generated layout.
 
@@ -48,30 +52,38 @@ top-down view with the rigging hidden and every asset labelled. The layout you s
 
 ## How rounds work
 
-Every round's result is drawn **once, when the wager is placed** (`js/outcome.js`), before the battle starts.
-The battle (`js/battle.js`) is then staged to land on that result:
+All money goes through `js/platform.js`, the only module that touches the Rollerz SDK:
 
-- a hidden director scales raider and defender damage so progress follows a randomised pacing curve;
-- your ship's cannons top up any shortfall, and damage is clamped so progress can never pass the drawn value;
-- at the planned end the fight closes by bridge destruction, a wiped boarding party, or the clock.
+1. **Boot** – `init` (Single shot engine) and `openGame` run behind the loading screen. The balance, currency format and the list of stakes come from the session. A round left open by a reload is collected here from the server's own record.
+2. **Stake** – Attack (or an answer to a raid report) calls `play(stake)`. The server takes the stake and returns the prize (`totalWinAmount`). Nothing in the browser draws or computes a prize.
+3. **Battle** – `js/outcome.js` turns stake + prize into a staging plan and `js/battle.js` plays the fight so it lands on it:
+   a hidden director scales damage so progress follows a randomised pacing curve, cannons top up any shortfall, damage is clamped so progress can never pass the target, and the fight closes by bridge destruction, a wiped boarding party, or the clock.
+4. **Settle** – the shown prize is reported to Ragency (`updateWin` as the HUD changes, `reportResult` at the end), then `collect` pays it. If collect cannot get through, the round stays on screen with a retry; it is never dropped.
+
+| Mode | Preset | How the prize is shown |
+| --- | --- | --- |
+| Destroy (internally `abandon`) | `spiky` | The bridge falls exactly when the round pays; the prize is the captain's chest |
+| Pillage | `ragency` | Share plundered = prize / (2 x stake), so half the ship breaks even; anything above 2 x is a clean sweep plus the captain's hoard |
+| Raid reports | `spiky` | Insure / Pass / Double are the platform stakes below, at and above the rival's stake; your ship holds exactly when the round pays |
+
+Presets are set per purpose in `PRESETS` at the top of `js/platform.js`; a name the session does not offer falls back to the engine default.
 
 Troop and item placement changes how the fight looks, not what it pays. Rival and allied captains are bots.
-The tutorial says the result is a random draw at the wager step, and **Help → Fair play** states all of this to the player along with the win chances and return-to-player.
+The tutorial says so at the stake step, and **Help → Fair play** states all of this to the player, with the prize ranges and return the session reports.
 
-| Mode | Rule | Payout |
-| --- | --- | --- |
-| Destroy (internally `abandon`) | Destroy the captain's bridge in time | wager × 1.95 on a win (48.7%) |
-| Pillage | Each asset is a share of the ship | wager × 2 × share plundered |
-| Defence | Pass / Double down / Insurance, then watch the replay | stake × 1.95 if your ship holds |
+Errors: an ended session, a blocked territory or a second window stop play with a notice (and a lobby button when the launch gave one);
+an unconfirmed play asks for a reload, after which the round is recovered. On demo launches of the testing server, `?cheat=TOP_BAND`
+(or `NO_WIN`, `BAND_n`) forces an outcome; it is ignored anywhere the server does not list it.
 
-All three are tuned to ~95% return to player in `HOUSE` (`js/data.js`).
+Silver, powder, rum and jewels are in-game resources kept in the browser's save. They are never money and the balance cannot buy them.
 
 ## Layout
 
 | File | Purpose |
 | --- | --- |
-| `js/data.js` | Pirates, assets, currencies, house config (starting values for everything the design doc left blank) |
-| `js/outcome.js` | RNG, payouts, pacing plan |
+| `js/platform.js` | Rollerz SDK gateway: session, play, Ragency reports, collect, recovery, error sorting, money formatting |
+| `js/data.js` | Pirates, assets, in-game resources, round timing |
+| `js/outcome.js` | Staging plan for a battle from a server result (no money decisions) |
 | `js/state.js` | Save game, economy, ship level, rivals, incoming raids |
 | `js/battle.js` | Real-time battle, director, HUD |
 | `js/ships.js` | Ship classes, deck grid, procedural ship builder, layout helpers |
@@ -87,7 +99,8 @@ All three are tuned to ~95% return to player in `HOUSE` (`js/data.js`).
 | `js/thumbs.js` | Portraits rendered from the 3D models for shop, crew and battle cards |
 | `js/models.js` | The sea (GPU swells mirrored in JS so ships ride them, scrolling flow, wakes and spray), sky, islands, gulls |
 | `js/harbor.js`, `js/scout.js`, `js/main.js` | Harbour and scouting scenes, menus, screen flow |
-| `sw.js`, `manifest.json` | PWA shell (bump `VERSION` in `sw.js` on each deploy) |
+| `manifest.json` | App name, icons and colours |
+| `build.sh` | Copies the uploadable files into `./build` (`--prod` for the production SDK) |
 
 ## Before real money
 

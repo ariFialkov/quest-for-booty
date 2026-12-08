@@ -234,3 +234,11 @@ input[type=range] { accent-color: var(--red); height: 26px; touch-action: pan-x;
 .bub { position: absolute; top: 132vh; border-radius: 50%; background: radial-gradient(circle at 32% 28%, #fff, rgba(255, 255, 255, .12) 40%, rgba(200, 245, 255, .3) 72%); border: 2px solid rgba(255, 255, 255, .8); opacity: 0; pointer-events: none; }
 .wash.rise .bub, .wash.drain .bub { animation: bub var(--t, 1.4s) ease-in var(--d, 0s) both; }
 @keyframes bub { 0% { opacity: 0; transform: translate(0, 0) scale(.5); } 12% { opacity: .95; } 100% { opacity: 0; transform: translate(var(--x, 0), -115vh) scale(1.15); } }
+
+/* ---------- platform notices ---------- */
+.fatal { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(10, 16, 34, .78); backdrop-filter: blur(4px); }
+.fatal-card { max-width: 400px; width: 100%; padding: 22px 20px 18px; text-align: center; }
+.fatal-card > .ic { width: 44px; height: 44px; color: var(--brass-d); }
+.fatal-card h2 { font: 26px var(--fu); margin: 6px 0 4px; } .fatal-card p { font-size: 15px; color: var(--ink2); margin: 0 0 14px; }
+.btn.wait { opacity: .7; pointer-events: none; animation: none; }
+.chip.gold b { white-space: nowrap; }

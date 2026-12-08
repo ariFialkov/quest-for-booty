@@ -13,6 +13,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="css/ui.css">
+<!-- Rollerz platform: SDK first, then Ragency. Testing environment; build.sh --prod points both at production. -->
+<script src="https://test.rollerz.dev/sdk/sdk.global.js"></script>
+<script src="https://test.rollerz.dev/ragency/ragency.global.js"></script>
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -46,6 +49,7 @@
 <div id="wash" class="wash"></div>
 <div id="splash" class="splash" style="display:none"></div>
 <div id="toast" class="toast glass"></div>
+<div id="fatal" class="fatal" style="display:none"></div>
 
 <script type="module" src="js/main.js"></script>
 </body>

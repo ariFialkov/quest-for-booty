@@ -194,7 +194,7 @@ export class Battle {
       tag.innerHTML = '<div class="tbar"><i></i></div><span></span>';
       this.el.tags.appendChild(tag); a.tag = tag; a.tbar = tag.querySelector('i'); a.tlabel = tag.querySelector('span');
       a.tier = +(/(\d)$/.exec(a.def.id)?.[1] || 1);
-      a.labels = { name: `${a.name} · T${a.tier}`, plain: this.mode === 'pillage' ? `${icon('gold')}${Math.max(1, Math.round(a.value * 2 * cfg.wager))}` : a.isBridge ? `${icon('flag')}Bridge` : '' };
+      a.labels = { name: `${a.name} · T${a.tier}`, plain: this.mode === 'pillage' ? `${icon('gold')}${this.money(Math.max(1, Math.round(a.value * 2 * cfg.wager)))}` : a.isBridge ? `${icon('flag')}Bridge` : '' };
     }
     this.ztags = this.zones.map(z => { const t = document.createElement('div'); t.className = 'ztag'; t.innerHTML = `<span>${z.name}</span><div class="tbar"><i></i></div>`; t.style.display = 'none'; this.el.tags.appendChild(t); return t; });
     this.onHover = (e) => this.hover(e); this.onLeave = () => hideTip();
@@ -332,7 +332,7 @@ export class Battle {
   destroyAsset(a) {
     a.alive = false; a.tag.style.display = 'none';
     const mine = this.spectate; this.shakeT = Math.max(this.shakeT || 0, a.isBridge ? 0.6 : 0.28);
-    this.float(a.x, a.y + 1.4, a.z, this.mode === 'pillage' && !mine ? `${icon('gold')}+${Math.max(1, Math.round(a.value * 2 * this.cfg.wager))}` : 'Destroyed', (mine ? 'bad' : 'gold') + ' big'); this.feed(`${icon('bomb')}<b>${a.name}</b> destroyed`, mine ? 'bad' : 'good');
+    this.float(a.x, a.y + 1.4, a.z, this.mode === 'pillage' && !mine ? `${icon('gold')}+${this.money(Math.max(1, Math.round(a.value * 2 * this.cfg.wager)))}` : 'Destroyed', (mine ? 'bad' : 'gold') + ' big'); this.feed(`${icon('bomb')}<b>${a.name}</b> destroyed`, mine ? 'bad' : 'good');
     this.dShip.remove(a.mesh); if (a.ob) a.ob.dead = true;
     const rub = makeRubble(); rub.position.set(a.x, a.y, a.z); if (a.isBridge) rub.scale.setScalar(2.4); this.dShip.add(rub);
     this.explode(a.x, a.y + 0.6, a.z, a.isBridge ? 2.4 : 1.1); this.smolder.push({ x: a.x, y: a.y, z: a.z, t: a.isBridge ? 30 : 9, s: a.isBridge ? 1.8 : 0.9 });
@@ -372,7 +372,7 @@ export class Battle {
     if (!this.pendingBall) this.conclude();
   }
   conclude() {
-    const kind = this.cfg.outcome.endKind;
+    const o = this.cfg.outcome, kind = o.endKind;
     if (kind === 'stifle') {
       this.phase = 'surge'; this.surge = true; this.d = 3;
       this.toast(this.spectate ? 'Your crew turns the tide!' : 'The defenders rally!');
@@ -382,7 +382,7 @@ export class Battle {
     } else {
       const win = kind === 'win';
       const msg = this.spectate ? (win ? 'Your bridge has fallen!' : 'Your ship held!') :
-        win ? (this.mode === 'pillage' ? 'Ship plundered clean!' : 'Bridge destroyed!') : 'Time\'s up  -  back to the ship!';
+        win ? (this.mode === 'pillage' ? 'Ship plundered clean!' + (o.bonus > 0 ? `  Captain's hoard: +${this.money(o.bonus)}` : '') : `Bridge destroyed!  Captain's chest: ${this.money(o.payout)}`) : 'Time\'s up  -  back to the ship!';
       this.finish(win ? 7.6 : 2.4, msg);
       if (win) this.startSink();
     }
@@ -447,6 +447,9 @@ export class Battle {
     this.phase = 'over'; this.overT = delay; this.follow = null; this.sel = null;
     if (msg) this.toast(msg, 4);
   }
+  money(n) { return this.cfg.fmt ? this.cfg.fmt(n) : String(n); }
+  /** The prize the screen is showing right now; the shell passes each change on to the platform. */
+  show(v) { if (v !== this.shownWin) { this.shownWin = v; this.cfg.onShown?.(v); } }
   summary() { const st = this.assets.filter(a => !a.isBridge); return { destroyed: st.filter(a => !a.alive).length, total: st.length, bridge: !this.bridge.alive }; }
 
   // ---------- boarding ----------
@@ -1058,12 +1061,14 @@ export class Battle {
     set(this.spectate ? el.foe : el.me, icon('swords') + nA); set(this.spectate ? el.me : el.foe, icon('shield') + nD);
     const prog = Math.min(this.f, this.progress()), ended = this.phase === 'over' || this.phase === 'assess' || this.phase === 'surge';
     if (this.mode === 'pillage') {
-      const gold = ended ? o.payout : Math.min(o.payout, Math.round(prog * 2 * cfg.wager)), net = gold - cfg.wager;
+      const gold = ended ? o.payout : Math.min(o.payout, Math.round(prog * 2 * cfg.wager)), net = gold - cfg.wager;       // the prize is the platform's; this only paces how it is revealed
+      this.show(gold);
       el.objl.textContent = 'Booty'; el.objbar.style.width = (prog * 100).toFixed(1) + '%';
-      set(el.objv, `${icon('gold')}${net >= 0 ? '+' : '-'}${Math.abs(net)}`); el.objv.className = 'b-obj-val ' + (net >= 0 ? 'pos' : 'neg');
+      set(el.objv, `${icon('gold')}${net >= 0 ? '+' : '-'}${this.money(Math.abs(net))}`); el.objv.className = 'b-obj-val ' + (net >= 0 ? 'pos' : 'neg');
     } else {
       el.objl.textContent = this.spectate ? 'Your bridge' : 'Enemy bridge'; el.objbar.style.width = ((1 - prog) * 100).toFixed(1) + '%';
       set(el.objv, Math.ceil((1 - prog) * 100) + '%');
+      this.show(this.phase === 'over' || this.phase === 'assess' ? o.payout : 0);
     }
     const focused = !!this.follow, lm = focused ? 'name' : 'plain';
     if (lm !== this.labelMode) { this.labelMode = lm; for (const a of this.assets) { a.tlabel.innerHTML = a.labels[lm]; a.tlabel.style.display = a.labels[lm] ? '' : 'none'; } el.over.style.display = focused ? '' : 'none'; }

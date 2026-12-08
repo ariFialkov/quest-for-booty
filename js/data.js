@@ -12,26 +12,14 @@ export const CUR = {       // icon = name in icons.js
 // How much of each currency one gold buys (doc: 100:1, 40:1, 25:1; jewels filled in).
 export const PER_GOLD = { gold: 1, silver: 100, powder: 40, rum: 25, jewels: 0.05 };
 
-// House / round configuration. All betting maths lives in outcome.js and reads this.
+// Round timing. Prizes, odds and stakes are the platform's (see platform.js); nothing here affects them.
 export const HOUSE = {
-  fee: 0.05,              // wager fee taken from winnings (Abandon Ship / defences)
-  abandonWinProb: 0.487,  // => RTP = 0.487 * 1.95 ≈ 95%
-  defendWinProb: 0.487,
-  // Pillage: fraction of ship value plundered. Payout = wager * 2 * fraction. Mean ≈ 0.474 => RTP ≈ 95%
-  pillageBands: [
-    { p: 0.06, min: 1.0,  max: 1.0 },
-    { p: 0.34, min: 0.5,  max: 0.85 },
-    { p: 0.42, min: 0.25, max: 0.5 },
-    { p: 0.18, min: 0.05, max: 0.25 },
-  ],
-  minWager: 5,
   abandonSeconds: 100,    // doc says 6 minutes; shortened for web play, tune freely
   pillageSeconds: 75,
   idleHours: 72,
 };
 
 // lvl = ship class (1-6)
-export const maxWagerForLevel = (lvl) => Math.round(25 * Math.pow(lvl, 1.6) / 5) * 5;
 export const defenderSlots = (lvl) => 3 + lvl * 2;
 export const raidPartyCap = (lvl) => 6 + lvl * 3;
 

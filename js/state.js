@@ -1,12 +1,12 @@
 // Persistent player state + economy helpers.
-import { ASSET, ASSETS, PIRATE, PIRATES, PER_GOLD, HOUSE, PROD_SPEED, goldValue, maxWagerForLevel, raidPartyCap,
+import { ASSET, ASSETS, PIRATE, PIRATES, HOUSE, PROD_SPEED, goldValue, raidPartyCap,
   CAPTAIN_NAMES, SHIP_NAMES, PALETTES } from './data.js';
 import { shipSpec, SHIPS, MAX_TIER, fits, findSpot, autoLayout } from './ships.js';
 
 const KEY = 'qfb-save-v2';
 const START = ['swivel', 'swivel', 'kegs', 'kegs', 'bucket', 'still1', 'mill1', 'mine'];
 const fresh = () => ({
-  gold: 1000, silver: 600, powder: 250, rum: 150, jewels: 3,
+  silver: 600, powder: 250, rum: 150, jewels: 3,
   ship: 1, shipBuild: null, layout: autoLayout(1, START), uid: 100,
   crew: { bo: { n: 5, tier: 0 }, ivan: { n: 1, tier: 0 }, jack: { n: 2, tier: 0 } },
   stats: { raids: 0, wins: 0, wagered: 0, paid: 0 },
@@ -34,9 +34,9 @@ export function resetGame() { S = fresh(); save(); }
 export const shipLevel = () => S.ship;
 export const spec = () => shipSpec(S.ship);
 export const nextShip = () => S.ship < MAX_TIER ? SHIPS[S.ship] : null;
-export function startShipUpgrade(useGold = false) {
+export function startShipUpgrade() {
   const n = nextShip(); if (!n || S.shipBuild) return false;
-  if (!pay(n.cost, 'silver', useGold)) return false;
+  if (!pay(n.cost, 'silver')) return false;
   const now = Date.now(); S.shipBuild = { start: now, done: now + n.secs * 1000 };
   save(); return true;
 }
@@ -73,20 +73,18 @@ export function shipValue() {
 
 // ---- Spending ----
 export const canAfford = (cost, cur) => S[cur] >= cost;
-export const goldPrice = (cost, cur) => Math.max(1, Math.ceil(goldValue(cost, cur)));
-function pay(cost, cur, useGold) {
-  if (useGold) { const g = goldPrice(cost, cur); if (S.gold < g) return false; S.gold -= g; return true; }
+function pay(cost, cur) {                    // in-game resources only: the platform balance is never spent here
   if (S[cur] < cost) return false;
   S[cur] -= cost; return true;
 }
 export const buildSeconds = (a) => Math.round(Math.min(45, Math.max(6, 5 + goldValue(a.cost, a.cur) * 3)));
 /** Returns the new layout entry (under construction), or a string saying why not. */
-export function buyAsset(id, useGold = false) {
+export function buyAsset(id) {
   const a = ASSET[id];
   if (!a || assetCount(id) >= a.max || S.ship < a.unlock) return 'locked';
   const spot = findSpot(spec(), S.layout, id);
   if (!spot) return 'nospace';
-  if (!pay(a.cost, a.cur, useGold)) return 'funds';
+  if (!pay(a.cost, a.cur)) return 'funds';
   const now = Date.now(), e = { u: ++S.uid, id, ...spot, start: now, done: now + buildSeconds(a) * 1000 };
   S.layout.push(e); save(); return e;
 }
@@ -99,17 +97,17 @@ export function completeBuilds(now = Date.now()) {
   return out;
 }
 export const crewCount = () => Object.values(S.crew).reduce((s, c) => s + c.n, 0);
-export function buyPirate(id, useGold = false) {
+export function buyPirate(id) {
   const p = PIRATE[id], c = S.crew[id] || { n: 0, tier: 0 };
   if (!p || c.n >= (p.max || 12) || S.ship < p.unlock) return false;
-  if (!pay(p.cost, p.costCur, useGold)) return false;
+  if (!pay(p.cost, p.costCur)) return false;
   c.n++; S.crew[id] = c; save(); return true;
 }
 export const upgradeCost = (id) => { const p = PIRATE[id], c = S.crew[id]; return Math.round(p.cost * 3 * ((c?.tier || 0) + 1)); };
-export function upgradePirate(id, useGold = false) {
+export function upgradePirate(id) {
   const p = PIRATE[id], c = S.crew[id];
   if (!c || c.tier >= p.upgrades.length) return false;
-  if (!pay(upgradeCost(id), p.costCur, useGold)) return false;
+  if (!pay(upgradeCost(id), p.costCur)) return false;
   c.tier++; save(); return true;
 }
 export const pirateTitle = (id) => { const p = PIRATE[id], t = S.crew[id]?.tier || 0; return t ? p.upgrades[t - 1] : p.name; };
@@ -163,7 +161,7 @@ export function makeRival(tier) {
   const crewPool = PIRATES.filter(p => p.unlock <= lvl && !p.max);
   return {
     name: 'Cap\'n ' + pick(CAPTAIN_NAMES), ship: pick(SHIP_NAMES), level: lvl, cls: s.name, palette: pick(PALETTES),
-    layout: autoLayout(lvl, ids), maxWager: maxWagerForLevel(lvl), trophies: 150 * lvl + Math.floor(Math.random() * 140),
+    layout: autoLayout(lvl, ids), trophies: 150 * lvl + Math.floor(Math.random() * 140),
     crew: Array.from({ length: Math.min(4 + lvl * 3, 20) }, () => ({ type: pick(crewPool).id, tier: 0 })),
   };
 }
@@ -174,37 +172,38 @@ export function toggleIdle() {
   S.idleUntil = isIdle() ? 0 : Date.now() + HOUSE.idleHours * 3.6e6;
   save();
 }
-export function pumpIncoming(now = Date.now()) {
+/** amounts: the stakes the platform offers (ascending); balance: the player's platform balance. A rival's stake is always one of those amounts. */
+export function pumpIncoming(amounts = [], balance = 0, now = Date.now()) {
   S.inbox = S.inbox.filter(m => m.resolved || m.expires > now);      // unanswered raids simply lapse
   if (S.inbox.length > 12) S.inbox = S.inbox.slice(-12);
   const open = S.inbox.filter(m => !m.resolved).length;
   if (now < S.nextAttackAt) return false;
   S.nextAttackAt = now + (150 + Math.random() * 240) * 1000;
   if (isIdle() || open >= 3) return false;
-  const cap = Math.min(maxWagerForLevel(S.ship), Math.floor(S.gold * 0.1));
-  if (cap < HOUSE.minWager) return false;
+  const can = amounts.filter(a => a <= balance);
+  if (!can.length) return false;
+  const modest = can.filter(a => a <= balance * 0.1), from = modest.length ? modest : can.slice(0, 1);
   const rival = makeRival(S.ship + Math.floor(Math.random() * 3) - 1);
-  const wager = Math.max(HOUSE.minWager, Math.round(cap * (0.3 + Math.random() * 0.7) / 5) * 5);
-  S.inbox.push({ id: now, rival, wager, at: now, expires: now + 24 * 3.6e6, resolved: false });
+  S.inbox.push({ id: now, rival, wager: pick(from), at: now, expires: now + 24 * 3.6e6, resolved: false });
   return true;
 }
 export const openReports = () => S.inbox.filter(m => !m.resolved).length;
 
-// ---- Wallet: stake is taken when the round starts, payout is fixed at that moment. ----
-export function beginRound(round) {           // round: {wager, payout, loot, label}
-  if (S.gold < round.wager) return false;
-  S.gold -= round.wager;
+// ---- Rounds ----
+// The stake and the prize are moved by the platform. What is kept here is only what the game needs to finish
+// telling the story of a round (and its side loot of in-game resources) if the page is reloaded mid-battle.
+export function beginRound(round) {           // round: {roundId, kind, mode, wager, payout, loot, f, rival, endKind}
   S.pending = round;
   S.stats.raids++; S.stats.wagered += round.wager;
-  save(); return true;
+  save();
 }
+/** Call once the platform has collected the round. */
 export function settleRound() {
   const r = S.pending;
   if (!r) return null;
-  S.gold += r.payout; S.stats.paid += r.payout;
+  S.stats.paid += r.payout;
   if (r.payout > r.wager) S.stats.wins++;
-  for (const k in (r.loot || {})) S[k] += r.loot[k];
+  for (const k in (r.loot || {})) if (k !== 'gold') S[k] += r.loot[k];
   S.pending = null;
   save(); return r;
 }
-export { PER_GOLD };

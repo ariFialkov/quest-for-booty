@@ -1,5 +1,6 @@
 // Tiny synthesized sound effects (no audio files).
-let ctx = null, muted = localStorage.getItem('qfb-mute') === '1';
+let ctx = null, muted = false;
+try { muted = localStorage.getItem('qfb-mute') === '1'; } catch { /* storage can be blocked inside a frame */ }
 const ac = () => { if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return null; } } if (ctx.state === 'suspended') ctx.resume(); return ctx; };
 let quiet = false;
 function tone(freq, dur, type = 'sine', vol = 0.15, slide = 0) {
@@ -31,5 +32,6 @@ export const sfx = {
   lose: () => [392, 330, 262].forEach((f, i) => setTimeout(() => tone(f, 0.3, 'sawtooth', 0.07), i * 160)),
   get muted() { return muted; },
   set quiet(v) { quiet = v; },
-  toggle() { muted = !muted; localStorage.setItem('qfb-mute', muted ? '1' : '0'); return muted; },
+  toggle() { muted = !muted; try { localStorage.setItem('qfb-mute', muted ? '1' : '0'); } catch { /* as above */ } return muted; },
+  setMuted(v) { muted = !!v; },
 };
